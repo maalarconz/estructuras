@@ -10,6 +10,9 @@ Tiene dos módulos, que se eligen arriba del panel:
 
 - Dibuja a mano alzada con **✎ Dibujar** (tecla D), como en engranajes: cada tramo recto del trazo se convierte en una barra; las esquinas pasan a ser nudos y se ajustan al nudo más cercano o a la cuadrícula de 0,5 m, y si cierras el trazo se cierra la figura (un triángulo de un solo trazo da tres barras). Un triangulito dibujado justo debajo de un nudo le pone un apoyo articulado fijo; otro triangulito lo cambia a deslizante.
 - Dibuja barras con **╱ Barra** (tecla B): arrastra de un punto a otro, o toca dos puntos. Los extremos se ajustan a una cuadrícula de 0,5 m y, si no hay nudo, se crea uno. Si el nudo nuevo cae sobre una barra, la barra se parte y queda unida a él.
+- **Modo libre** (botón **# Cuadrícula**, tecla G): desactivado el ajuste, los nudos van donde los pongas (al centímetro), así que las barras pueden tener cualquier longitud y ángulo; siguen pegándose a los nudos cercanos y, si un nudo nuevo cae sobre una barra, la barra se parte en él. Mientras dibujas una barra se ve su longitud y su ángulo. La elección se recuerda en el navegador.
+- **Longitud y ángulo exactos**: al seleccionar una barra se pueden escribir su longitud (m) y su ángulo (°, desde la horizontal en sentido antihorario); se mueve el nudo final de la barra.
+- **Quitar un nudo uniendo sus barras**: si a un nudo llegan exactamente dos barras, el botón «Quitar el nudo y unir sus 2 barras» del panel (o Mayús + Supr) lo quita y deja una sola barra entre los otros dos extremos (por ejemplo, dos barras seguidas pasan a ser una más larga). Si el nudo tenía apoyo o carga, se pierden.
 - Pon apoyos con **▲ Apoyo** (tecla A): cada toque en un nudo cambia entre articulado fijo, deslizante sobre el suelo, deslizante sobre una pared y sin apoyo.
 - Pon cargas con **↓ Carga** (tecla F): un toque pone 10 kN hacia abajo; arrastrando desde el nudo se elige la dirección. El valor y el ángulo se cambian en el panel.
 - Selecciona y mueve con **↖ Seleccionar** (tecla S o M): toca un nudo o una barra para ver sus datos y arrástralo para moverlo (con Mayús se mueven libres), o escribe sus coordenadas en el panel.
@@ -57,4 +60,7 @@ Abre `index.html` en cualquier navegador moderno, o visita la demo de GitHub Pag
 | Mostrar u ocultar los valores | «Valores» (V) |
 | Añadir una etiqueta | «Aa Etiqueta» (T), toca el lienzo y escribe; Intro para terminar |
 | Borrar lo seleccionado | Tecla Supr o botón «Eliminar» |
+| Quitar un nudo y unir sus dos barras | Selecciona el nudo y pulsa «Quitar el nudo y unir sus 2 barras» (o Mayús + Supr) |
+| Dibujar sin cuadrícula (cualquier longitud y ángulo) | «# Cuadrícula» (G) para desactivar el ajuste |
+| Dar a una barra una longitud o un ángulo exactos | Selecciónala y escríbelos en el panel |
 | Deshacer | Ctrl+Z o botón «Deshacer» |

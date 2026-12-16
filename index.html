@@ -102,6 +102,7 @@ tbody tr{cursor:pointer}tbody tr.on{background:light-dark(#f0eee6,#22252a)}
       <button id="tLabel" data-tool="label" aria-pressed="false" title="Añadir una etiqueta de texto (tecla T)">Aa Etiqueta</button>
       <button id="valBtn" aria-pressed="true" title="Mostrar los valores de los esfuerzos y las reacciones sobre el dibujo (tecla V)">Valores</button>
       <button class="tonly" id="numBtn" aria-pressed="true" title="Mostrar el número de cada barra sobre el dibujo (tecla N)">N.º</button>
+      <button class="tonly" id="snapBtn" aria-pressed="true" title="Ajustar los nudos a la cuadrícula de 0,5 m. Desactívalo para dibujar con cualquier longitud y ángulo (tecla G)"># Cuadrícula</button>
       <button class="tonly" id="zoomOut" title="Alejar" aria-label="Alejar">−</button>
       <button class="tonly" id="zoomIn" title="Acercar" aria-label="Acercar">+</button>
       <button class="tonly" id="fit" title="Encuadrar todo">Encuadrar</button>
@@ -186,7 +187,8 @@ const blankT=()=>({nodes:[],bars:[],labels:[],nid:1,bid:1,lid:1});
 // Viga horizontal de longitud L. sups: {type:'pin'|'roller'|'fixed', x}; loads: {type:'point', x, P (kN, + hacia abajo)} | {type:'dist', a, b, q1, q2 (kN/m, + hacia abajo)} | {type:'moment', x, M (kN·m, + antihorario)}
 // Las etiquetas de la viga van en x (m) y y (fracción de la altura del lienzo).
 const blankB=()=>({L:6,sups:[],loads:[],labels:[],nid:1,lid:1});
-let mode='truss',tool='move',showVals=true,showNums=true;
+let mode='truss',tool='move',showVals=true,showNums=true,snapOn=true;
+try{snapOn=localStorage.getItem('est.snap')!=='0'}catch(e){}
 // Resistencia: material y sección comunes a todas las barras (valores orientativos, sin coeficientes de seguridad).
 // E, ft (tracción) y fc (compresión) en MPa = N/mm²; medidas de la sección en mm.
 const MATS={steel:['Acero S275',210000,275,275],alu:['Aluminio 6063',70000,160,160],wood:['Madera de pino (C24)',11000,14,21],pla:['PLA (impresión 3D)',3500,50,60]};
@@ -470,7 +472,7 @@ function drawTruss(moving){const ink=css('--ink'),mute=css('--mute'),out=css('--
   // barra en construcción
   const a=pv?pv.a:pend,bq=pv?pv.b:pend&&hover?snapPt(hover):null;
   if(a&&bq){const P=toS(a),Q=toS(bq);ctx.setLineDash([8,6]);ctx.strokeStyle=out;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(P.x,P.y);ctx.lineTo(Q.x,Q.y);ctx.stroke();ctx.setLineDash([]);
-    ctx.fillStyle=out;ctx.beginPath();ctx.arc(Q.x,Q.y,5,0,TAU);ctx.fill();const L=Math.hypot(bq.x-a.x,bq.y-a.y);if(L>0)tag(nm(L)+' m',(P.x+Q.x)/2,(P.y+Q.y)/2-14,out)}
+    ctx.fillStyle=out;ctx.beginPath();ctx.arc(Q.x,Q.y,5,0,TAU);ctx.fill();const L=Math.hypot(bq.x-a.x,bq.y-a.y);if(L>0)tag(nm(L)+' m · '+nf((Math.atan2(bq.y-a.y,bq.x-a.x)/DEG+360)%360,1)+'°',(P.x+Q.x)/2,(P.y+Q.y)/2-14,out)}
   // apoyos
   for(const n of T.nodes){if(!n.sup)continue;const P=toS(n);ctx.save();ctx.translate(P.x,P.y);if(n.sup==='rollV')ctx.rotate(Math.PI/2);supSym(n.sup==='pin'?'pin':'roll',ink);ctx.restore()}
   // nudos
@@ -642,8 +644,9 @@ function selPanel(force){const o=selObj();if(sel&&!o)sel=null;const key=mode+(se
     <div class="row"><label class="fld" style="flex:1"><span>Apoyo</span><select data-f="sup"><option value="">Sin apoyo</option>${Object.entries(TSUPN).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label></div>
     <div class="grid2">${fld('Carga (kN)','fm',o.F?o.F.m:0,'1','min="0"')}${fld('Dirección (°)','fa',o.F?o.F.a:270,'15')}</div>
     <div class="row seg" role="group" aria-label="Dirección rápida"><button data-dir="270" title="Hacia abajo">↓</button><button data-dir="180" title="Hacia la izquierda">←</button><button data-dir="0" title="Hacia la derecha">→</button><button data-dir="90" title="Hacia arriba">↑</button></div>
-    <div class="info" id="selInfo"></div>${del}`}
-  else if(sel.t==='bar'){t='Barra '+barName(o);h=`<div class="info" id="selInfo"></div>${del}`}
+    <div class="info" id="selInfo"></div>${del}${T.bars.filter(b=>b.a===o.id||b.b===o.id).length===2?'<div class="row"><button class="btn" data-act="merge" style="flex:1" title="Quita el nudo y une sus dos barras en una sola (Mayús + Supr)">Quitar el nudo y unir sus 2 barras</button></div>':''}`}
+  else if(sel.t==='bar'){t='Barra '+barName(o);const q=nodeById(o.b);h=`<div class="grid2">${fld('Longitud (m)','bl',0,'0.01','min="0.01"')}${fld('Ángulo (°)','ba',0,'1')}</div>
+    <p class="empty" style="margin:2px 0 6px">Ángulo desde la horizontal, en sentido antihorario. Al cambiarlos se mueve el nudo ${q?nodeName(q):''}.</p><div class="info" id="selInfo"></div>${del}`}
   else if(sel.t==='label'){t='Etiqueta';h=`<div class="row"><input type="text" data-f="text" maxlength="80" style="flex:1;width:auto" value="${esc(o.text)}"></div>${del}`}
   else if(sel.t==='sup'){t=SUPN[o.type]+' '+supName(o);
     h=`<div class="row seg" role="group" aria-label="Tipo de apoyo"><button data-type="pin">▲ Fijo</button><button data-type="roller">◓ Móvil</button><button data-type="fixed">▮ Empotr.</button></div>
@@ -657,7 +660,8 @@ function selPanel(force){const o=selObj();if(sel&&!o)sel=null;const key=mode+(se
   $('selTitle').textContent=t;$('selBody').innerHTML=h;syncSel(true)}
 function syncSel(all){const o=selObj(),body=$('selBody');if(!o)return;
   for(const el of body.querySelectorAll('[data-f]')){if(!all&&el===document.activeElement)continue;const f=el.dataset.f;let v;
-    if(f==='sup')v=o.sup||'';else if(f==='fm')v=o.F?o.F.m:0;else if(f==='fa')v=o.F?o.F.a:270;else if(f==='Mabs')v=Math.abs(o.M);else v=o[f];
+    if(f==='bl'||f==='ba'){const p=nodeById(o.a),q=nodeById(o.b);if(!p||!q)continue;v=f==='bl'?Math.hypot(q.x-p.x,q.y-p.y):(Math.atan2(q.y-p.y,q.x-p.x)/DEG+360)%360}
+    else if(f==='sup')v=o.sup||'';else if(f==='fm')v=o.F?o.F.m:0;else if(f==='fa')v=o.F?o.F.a:270;else if(f==='Mabs')v=Math.abs(o.M);else v=o[f];
     el.value=typeof v==='number'?+v.toFixed(4):v}
   for(const b of body.querySelectorAll('[data-type]'))b.setAttribute('aria-pressed',b.dataset.type===o.type);
   for(const b of body.querySelectorAll('[data-sense]'))b.setAttribute('aria-pressed',(+b.dataset.sense>0)===(o.M>=0));
@@ -681,18 +685,27 @@ $('selBody').addEventListener('input',e=>{const el=e.target,f=el.dataset.f,o=sel
   if(f==='sup'){o.sup=el.value||null;changed(false);return}
   const v=parseFloat(el.value);if(!isFinite(v))return;
   if(f==='fm'||f==='fa'){const F=o.F||{m:0,a:270};if(f==='fm')F.m=Math.max(0,Math.min(1e6,v));else F.a=((v%360)+360)%360;o.F=F}
-  else if(mode==='truss'){if(f==='x'||f==='y')o[f]=Math.max(-1e4,Math.min(1e4,v))}
+  else if(mode==='truss'){if(f==='x'||f==='y')o[f]=Math.max(-1e4,Math.min(1e4,v));
+    else if(f==='bl'||f==='ba'){const p=nodeById(o.a),q=nodeById(o.b);if(!p||!q)return;let L=Math.hypot(q.x-p.x,q.y-p.y),a=Math.atan2(q.y-p.y,q.x-p.x);
+      if(f==='bl')L=Math.max(0.01,Math.min(1e4,v));else a=v*DEG;q.x=p.x+L*Math.cos(a);q.y=p.y+L*Math.sin(a);for(const k of['x','y'])if(Math.abs(q[k]-Math.round(q[k]*1e6)/1e6)<1e-9)q[k]=Math.round(q[k]*1e6)/1e6}}
   else{const L=B.L,cl=x=>Math.max(0,Math.min(L,x));
     if(f==='x')o.x=cl(v);else if(f==='a')o.a=cl(v);else if(f==='b')o.b=cl(v);else if(f==='Mabs')o.M=(o.M<0?-1:1)*Math.abs(v);else if(['P','q1','q2'].includes(f))o[f]=Math.max(-1e6,Math.min(1e6,v))}
   changed(false)});
 $('selBody').addEventListener('change',e=>{const o=selObj();if(o&&e.target.dataset.f==='text'&&!o.text.trim()){delSel()}});
 $('selBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const o=selObj();if(!o)return;
-  if(b.dataset.act==='del'){delSel();return}snapshot();
+  if(b.dataset.act==='del'){delSel();return}if(b.dataset.act==='merge'){mergeNode(o);return}snapshot();
   if(b.dataset.dir!=null){o.F={m:o.F&&o.F.m?o.F.m:10,a:+b.dataset.dir}}
   else if(b.dataset.type)o.type=b.dataset.type;
   else if(b.dataset.sense)o.M=Math.abs(o.M)*+b.dataset.sense;
   else if(b.dataset.shape){const q=Math.max(Math.abs(o.q1),Math.abs(o.q2))||5;if(b.dataset.shape==='u'){o.q1=o.q2=q}else if(b.dataset.shape==='up'){o.q1=0;o.q2=q}else{o.q1=q;o.q2=0}}
   changed(true)});
+// Quita un nudo al que llegan dos barras y las sustituye por una sola barra entre sus otros extremos (conserva el número de la primera).
+function mergeNode(n){const bs=T.bars.filter(b=>b.a===n.id||b.b===n.id);if(bs.length!==2){toast('Solo se puede unir cuando al nudo llegan exactamente dos barras (a '+nodeName(n)+' llegan '+bs.length+').');return}
+  const far=b=>b.a===n.id?b.b:b.a,pa=far(bs[0]),pb=far(bs[1]);if(pa===pb){toast('Las dos barras van al mismo nudo: no se pueden unir.');return}
+  const P=nodeById(pa),Q=nodeById(pb),cr=Math.abs((n.x-P.x)*(Q.y-P.y)-(n.y-P.y)*(Q.x-P.x))/(Math.hypot(Q.x-P.x,Q.y-P.y)||1),nm0=nodeName(n),lost=[];if(n.sup)lost.push('su apoyo');if(n.F&&n.F.m)lost.push('su carga');
+  snapshot();const dup=T.bars.some(b=>(b.a===pa&&b.b===pb)||(b.a===pb&&b.b===pa));
+  T.bars=T.bars.filter(b=>b!==bs[1]);if(dup)T.bars=T.bars.filter(b=>b!==bs[0]);else{bs[0].a=pa;bs[0].b=pb}T.nodes=T.nodes.filter(x=>x!==n);sel=dup?null:{t:'bar',id:bs[0].id};changed();
+  toast(dup?'Nudo '+nm0+' quitado; ya había una barra entre '+nodeName(P)+' y '+nodeName(Q)+'.':'Nudo '+nm0+' quitado: ahora hay una sola barra de '+nodeName(P)+' a '+nodeName(Q)+(cr>1e-6?' (recta, así que cambia de forma)':'')+'.'+(lost.length?' Se ha perdido '+lost.join(' y ')+'.':''))}
 function delSel(){const o=selObj();if(!o)return;snapshot();
   if(mode==='truss'){if(sel.t==='node'){T.nodes=T.nodes.filter(n=>n!==o);T.bars=T.bars.filter(b=>b.a!==o.id&&b.b!==o.id)}else if(sel.t==='bar')T.bars=T.bars.filter(b=>b!==o);else T.labels=T.labels.filter(l=>l!==o)}
   else{if(sel.t==='sup')B.sups=B.sups.filter(s=>s!==o);else if(sel.t==='load')B.loads=B.loads.filter(l=>l!==o);else B.labels=B.labels.filter(l=>l!==o)}
@@ -747,6 +760,9 @@ function setMode(m,quiet){if(editing)closeEditor(false);mode=m;document.body.cla
   $('beamCard').hidden=m!=='beam';requestAnimationFrame(()=>{if(m==='truss')fit()});sel=null;warnHide='';fillExamples();setTool('move');if(!quiet)changed();try{const u=new URL(location.href);if(u.searchParams.has('modo')||m==='beam'){u.searchParams.set('modo',m==='beam'?'vigas':'estructuras');history.replaceState(null,'',u)}}catch(e){}}
 $('mTruss').onclick=()=>mode!=='truss'&&setMode('truss');$('mBeam').onclick=()=>mode!=='beam'&&setMode('beam');
 $('valBtn').onclick=()=>{showVals=!showVals;$('valBtn').setAttribute('aria-pressed',showVals);dirty=true};
+function setSnap(v){snapOn=v;$('snapBtn').setAttribute('aria-pressed',v);try{localStorage.setItem('est.snap',v?'1':'0')}catch(e){}if(tool!=='label')$('hint').textContent=mode==='beam'?HINT.beam:HINT[tool];}
+$('snapBtn').onclick=()=>{setSnap(!snapOn);toast(snapOn?'Ajuste a la cuadrícula de 0,5 m activado.':'Modo libre: los nudos van donde los pongas (al centímetro) y se pegan a los nudos y barras cercanos. Puedes escribir la longitud y el ángulo exactos de cada barra en el panel.')};
+setSnap(snapOn);
 $('numBtn').onclick=()=>{showNums=!showNums;$('numBtn').setAttribute('aria-pressed',showNums);dirty=true};
 $('zoomIn').onclick=()=>zoomAt(1.25,cw/2,ch/2);$('zoomOut').onclick=()=>zoomAt(0.8,cw/2,ch/2);$('fit').onclick=fit;
 $('ex').onchange=e=>{example(e.target.value);e.target.value=''};
@@ -754,7 +770,13 @@ $('undo').onclick=undo;
 $('clear').onclick=()=>{snapshot();if(mode==='truss')T=blankT();else{const L=B.L;B=blankB();B.L=L}sel=null;changed();toast('Lienzo vacío (Deshacer lo recupera).')};
 
 /* ---------- ratón y pantalla táctil ---------- */
-const snapPt=(w,free)=>{const n=hitNode(toS(w).x,toS(w).y);if(n)return{x:n.x,y:n.y,id:n.id};return free?{x:w.x,y:w.y}:{x:Math.round(w.x/SNAP)*SNAP,y:Math.round(w.y/SNAP)*SNAP}};
+// Ajuste de un punto: a un nudo cercano; si no, a la cuadrícula (0,5 m) o, en modo libre, al centímetro (y, si cae sobre una barra, exactamente sobre ella para que la barra se parta en él).
+const r01=v=>Math.round(v*100)/100;
+function gridPt(w,free){if(!free)return{x:Math.round(w.x/SNAP)*SNAP,y:Math.round(w.y/SNAP)*SNAP};
+  const S=toS(w);let best=null,bd=9;for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const d=segD(S.x,S.y,toS(p),toS(q));if(d<bd){bd=d;best=[p,q]}}
+  if(best){const[p,q]=best,dx=q.x-p.x,dy=q.y-p.y,t=Math.max(0,Math.min(1,((w.x-p.x)*dx+(w.y-p.y)*dy)/(dx*dx+dy*dy||1)));return{x:p.x+t*dx,y:p.y+t*dy}}
+  return{x:r01(w.x),y:r01(w.y)}}
+const snapPt=(w,free)=>{const n=hitNode(toS(w).x,toS(w).y);if(n)return{x:n.x,y:n.y,id:n.id};return gridPt(w,free||!snapOn)};
 function hitNode(sx,sy){let best=null,bd=14;for(const n of T.nodes){const p=toS(n),d=Math.hypot(p.x-sx,p.y-sy);if(d<bd){bd=d;best=n}}return best}
 function segD(px,py,a,b){const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;let t=l?((px-a.x)*dx+(py-a.y)*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(px-a.x-t*dx,py-a.y-t*dy)}
 function hitBar(sx,sy){let best=null,bd=9;for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const d=segD(sx,sy,toS(p),toS(q));if(d<bd){bd=d;best=b}}return best}
@@ -801,7 +823,7 @@ cv.addEventListener('pointermove',e=>{const p=pos(e);if(mode==='truss'){hover=to
     else o.x=cl(or.x+dx);changed(false);return}
   const w=toW(p.x,p.y);
   if(!d.moved&&Math.hypot(w.x-d.w0.x,w.y-d.w0.y)*view.s<3)return;if(!d.moved){snapshot();d.moved=true}cv.classList.add('dragging');
-  const dx=w.x-d.w0.x,dy=w.y-d.w0.y,sn=v=>e.shiftKey?v:Math.round(v/SNAP)*SNAP;
+  const dx=w.x-d.w0.x,dy=w.y-d.w0.y,sn=v=>e.shiftKey||!snapOn?r01(v):Math.round(v/SNAP)*SNAP;
   if(d.k==='node'){d.n.x=sn(d.ox+dx);d.n.y=sn(d.oy+dy);changed(false)}
   else if(d.k==='barmv'){const ddx=sn(d.o[0]+dx)-d.o[0],ddy=sn(d.o[1]+dy)-d.o[1];d.P.x=d.o[0]+ddx;d.P.y=d.o[1]+ddy;d.Q.x=d.o[2]+ddx;d.Q.y=d.o[3]+ddy;changed(false)}
   else if(d.k==='lab'){d.o.x=d.ox+dx;d.o.y=d.oy+dy;dirty=true}});
@@ -817,7 +839,7 @@ function inkStroke(S){if(!S||S.length<2)return;let len=0;for(let i=1;i<S.length;
   const eps=Math.max(10,Math.min(26,len*0.06));let V=rdp(closed?[...S.slice(0,-1),S[0]]:S,eps);
   // vértices → nudos existentes cercanos o puntos de la cuadrícula
   const pts=V.map(v=>{let best=null,bd=24;for(const n of T.nodes){const q=toS(n),d=Math.hypot(q.x-v.x,q.y-v.y);if(d<bd){bd=d;best=n}}
-    if(best)return{x:best.x,y:best.y,id:best.id};const w=toW(v.x,v.y);return{x:Math.round(w.x/SNAP)*SNAP,y:Math.round(w.y/SNAP)*SNAP}});
+    if(best)return{x:best.x,y:best.y,id:best.id};return gridPt(toW(v.x,v.y),!snapOn)});
   const Q=[];for(const p of pts)if(!Q.length||Math.hypot(p.x-Q[Q.length-1].x,p.y-Q[Q.length-1].y)>1e-9)Q.push(p);
   if(Q.length<2){toast('El trazo es demasiado corto: dibuja algo más largo que medio metro.');return}
   snapshot();let k=0;
@@ -845,10 +867,10 @@ cv.addEventListener('wheel',e=>{if(mode!=='truss')return;e.preventDefault();cons
 addEventListener('keydown',e=>{const tg=e.target;if(tg.tagName==='INPUT'||tg.tagName==='SELECT'||tg.tagName==='TEXTAREA')return;
   if((e.ctrlKey||e.metaKey)&&!e.altKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undo()}else if(k==='s'&&!$('fileRow').hidden){e.preventDefault();saveFile()}return}
   if(e.altKey)return;const k=e.key.toLowerCase();
-  if(e.key==='Delete'||e.key==='Backspace'){if(sel){e.preventDefault();delSel()}return}
+  if(e.key==='Delete'||e.key==='Backspace'){if(sel){e.preventDefault();const o=selObj();if(e.shiftKey&&mode==='truss'&&sel.t==='node'&&o)mergeNode(o);else delSel()}return}
   if(e.key==='Escape'){if(pend||pv){pend=pv=null;dirty=true}else setTool('move');return}
   const map={m:'move',s:'move',d:'draw',b:'bar',a:'sup',f:'load',t:'label'};if(map[k]){setTool(map[k]);return}
-  if(k==='v'){$('valBtn').click()}else if(k==='n'&&mode==='truss'){$('numBtn').click()}});
+  if(k==='v'){$('valBtn').click()}else if(k==='n'&&mode==='truss'){$('numBtn').click()}else if(k==='g'&&mode==='truss'){$('snapBtn').click()}});
 
 /* ---------- etiquetas y palabra clave ---------- */
 let editing=null;
