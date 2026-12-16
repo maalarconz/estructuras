@@ -1,0 +1,39 @@
+{
+ "app": "estructuras",
+ "version": 1,
+ "mode": "beam",
+ "beam": {
+  "L": 8,
+  "sups": [
+   {
+    "id": 1,
+    "type": "pin",
+    "x": 0
+   },
+   {
+    "id": 2,
+    "type": "roller",
+    "x": 6
+   }
+  ],
+  "loads": [
+   {
+    "id": 3,
+    "type": "dist",
+    "a": 0,
+    "b": 8,
+    "q1": 5,
+    "q2": 5
+   },
+   {
+    "id": 4,
+    "type": "point",
+    "x": 8,
+    "P": 8
+   }
+  ],
+  "labels": [],
+  "nid": 5,
+  "lid": 1
+ }
+}

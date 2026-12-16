@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Estructuras y vigas</title>
+<meta name="claude:search" content="Calculadora interactiva de estructuras en el navegador. Se dibujan estructuras articuladas (celosías, cerchas, triangulaciones de cualquier forma) con nudos, barras, apoyos y cargas, y se calculan las reacciones y el esfuerzo axil de cada barra (tracción o compresión). También se dibujan vigas con apoyos fijos, móviles y empotramientos y cargas puntuales, repartidas y momentos, y se calculan las reacciones y los diagramas de esfuerzo cortante y momento flector. Aspecto de plano técnico.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: taller de tecnología preciso y tranquilo; datos claros, nada de adorno.
+   IDEA: una hoja de plano técnico sobre la que se dibujan celosías y vigas, con sus esfuerzos.
+   COLOUR and TYPE: papel de plano + grafito, acero para las barras, azul para la tracción y el cortante, rojo señal para la compresión, verde para las reacciones, latón para el flector; Barlow / Barlow Condensed.
+   LAYOUT: lienzo a la izquierda y panel de control con la lectura grande a la derecha; tabla debajo; apilado en móvil. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121315);--ink:light-dark(#16181b,#eceae4);--mute:light-dark(#5d6168,#9a9da3);--paper:light-dark(#f5f5f1,#181a1d);--grid:light-dark(#e2e2dc,#25282c);--grid2:light-dark(#d0d0c8,#33373c);--line:light-dark(#d9d9d3,#2c2f34);--card:light-dark(#fafaf8,#1a1c1f);--motor:#d7262e;--out:light-dark(#1f5fd1,#5b8ff0);--brass:#c9a13b;--brassd:light-dark(#8a6a12,#e0bd5c);--steel:light-dark(#7d8792,#8d99a6);--reac:light-dark(#12874a,#3fbf7a);--load:light-dark(#16181b,#eceae4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Barlow Condensed",Barlow,sans-serif}
+button,input,select{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto 1fr;grid-template-areas:"stage side" "tbl side";gap:16px;padding:16px max(3vw,16px) 32px}
+.stage{grid-area:stage}aside{grid-area:side;align-self:start}.tbl{grid-area:tbl;align-self:start}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;grid-template-areas:"stage" "side" "tbl"}}
+.stage{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--paper);height:clamp(420px,74vh,800px);touch-action:none}
+body.beam .stage{height:clamp(640px,88vh,980px)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+.stage canvas.dragging{cursor:grabbing}
+.stage.t-bar canvas,.stage.t-sup canvas,.stage.t-load canvas{cursor:crosshair}.stage.t-label canvas{cursor:text}
+.tools{position:absolute;right:10px;top:10px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:calc(100% - 20px)}
+.tools button,.btn{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line);background:var(--card);border-radius:8px;cursor:pointer;font-weight:600}
+.tools button:hover,.btn:hover{border-color:var(--mute)}
+.tools button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+body.beam .tonly{display:none}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--out);outline-offset:2px}
+.hint{position:absolute;left:12px;bottom:10px;right:12px;font-size:13px;color:var(--mute);pointer-events:none;max-width:70ch}
+.toast{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;font-weight:600;font-size:14px;max-width:90%;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none;z-index:4}
+.toast.on{opacity:1}
+.labed{position:absolute;display:none;transform:translate(-50%,-50%);height:auto;padding:4px 8px;border:2px solid var(--out);border-radius:6px;background:var(--card);color:var(--ink);font-weight:600;text-align:center;line-height:1.2;z-index:3}
+.warn{position:absolute;left:12px;top:64px;max-width:min(60%,420px);background:var(--motor);color:#fff;padding:6px 34px 6px 10px;border-radius:8px;font-weight:600;font-size:13px;line-height:1.3;display:none;opacity:.92}
+.warn button{position:absolute;right:2px;top:2px;width:30px;height:30px;border:0;background:none;color:#fff;font-size:15px;cursor:pointer;border-radius:6px}.warn button:hover{background:rgba(255,255,255,.2)}
+aside{display:flex;flex-direction:column;gap:12px}
+@media(min-width:901px){aside{position:sticky;top:16px;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;padding-right:4px;scrollbar-width:thin}}
+.card{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:14px 16px}
+.card h2{font-size:20px;margin:0 0 8px;line-height:1.1}
+.lvcard{padding:10px 16px}.lvt{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:20px;font-weight:600;margin-right:6px}
+.read .lbl{font-size:14px;color:var(--mute)}
+.read summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:44px;margin:-10px 0;cursor:pointer}
+.read summary::-webkit-details-marker{display:none}
+.read summary .lbl{flex:1}
+.read summary b{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:24px;color:var(--out);white-space:nowrap}
+.read[open] summary b{display:none}
+.chev{width:10px;height:10px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg) translateY(-3px);transition:transform .2s}
+.read[open] .chev{transform:rotate(-135deg) translate(-2px,0)}
+.read[open] summary{margin-bottom:6px}
+.big{font-size:clamp(40px,5.5vw,60px);line-height:1;font-weight:700;color:var(--out);white-space:nowrap}
+.big.c{color:var(--motor)}
+.big small{font-size:22px;color:var(--ink);font-weight:600}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;font-size:15px}
+.facts dt{color:var(--mute)}.facts dd{margin:0;font-weight:600;text-align:right}
+.chain{margin-top:8px;font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.row label{font-size:14px;color:var(--mute)}
+.fld{display:flex;flex-direction:column;gap:2px;font-size:14px;color:var(--mute)}
+.fld input,.fld select{width:100%}
+input[type=number],input[type=text],select{width:92px;min-height:44px;font-size:16px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+input.labed{width:auto;max-width:90%;min-height:0}
+select{width:100%}
+.seg{display:flex;flex:1}.seg button{flex:1;min-height:44px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600;padding:0 6px}
+.seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0}.seg button+button{border-left:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.btn.del{color:var(--motor)}
+.empty{color:var(--mute);font-size:14px;margin:0}
+.info{font-size:15px;margin:8px 0 0}.info b{font-weight:600}
+.t{color:var(--out)}.c{color:var(--motor)}.r{color:var(--reac)}
+.tbl{padding:0}
+.tbl h2{font-size:22px;margin:0 0 8px}
+table{border-collapse:collapse;width:100%;max-width:900px;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--mute);font-weight:500}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tbody tr{cursor:pointer}tbody tr.on{background:light-dark(#f0eee6,#22252a)}
+.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+</head>
+<body>
+<main>
+  <section class="stage" id="stage">
+    <canvas id="cv" aria-label="Lienzo de la estructura"></canvas>
+    <div class="warn" id="warn"><span id="warnTxt"></span><button id="warnX" aria-label="Ocultar el aviso" title="Ocultar este aviso">✕</button></div>
+    <div class="toast" id="toast" role="status"></div>
+    <input type="text" class="labed" id="labEd" maxlength="80" aria-label="Texto de la etiqueta" autocomplete="off">
+    <div class="tools">
+      <button class="tonly" id="tMove" data-tool="move" aria-pressed="true" title="Mover nudos y seleccionar (tecla M)">↖ Mover</button>
+      <button class="tonly" id="tBar" data-tool="bar" aria-pressed="false" title="Dibujar barras: arrastra de un punto a otro (tecla B)">╱ Barra</button>
+      <button class="tonly" id="tSup" data-tool="sup" aria-pressed="false" title="Poner o cambiar el apoyo de un nudo (tecla A)">▲ Apoyo</button>
+      <button class="tonly" id="tLoad" data-tool="load" aria-pressed="false" title="Poner una carga en un nudo (tecla F)">↓ Carga</button>
+      <button id="tLabel" data-tool="label" aria-pressed="false" title="Añadir una etiqueta de texto (tecla T)">Aa Etiqueta</button>
+      <button id="valBtn" aria-pressed="true" title="Mostrar los valores de los esfuerzos y las reacciones sobre el dibujo (tecla V)">Valores</button>
+      <button class="tonly" id="zoomOut" title="Alejar" aria-label="Alejar">−</button>
+      <button class="tonly" id="zoomIn" title="Acercar" aria-label="Acercar">+</button>
+      <button class="tonly" id="fit" title="Encuadrar todo">Encuadrar</button>
+    </div>
+    <div class="hint"><img src="ies.png" width="75" alt=""><br><b>Departamento de Tecnologia:</b> <span id="hint"></span></div>
+  </section>
+
+  <aside>
+    <div class="card lvcard"><div class="row" style="margin:0"><span class="lvt">Módulo</span><div class="seg" role="group" aria-label="Módulo"><button id="mTruss" aria-pressed="true" title="Estructuras articuladas: celosías, cerchas y triangulaciones. Calcula el esfuerzo axil de cada barra">Estructuras</button><button id="mBeam" aria-pressed="false" title="Vigas: reacciones, esfuerzo cortante y momento flector">Vigas</button></div></div></div>
+    <details class="card read" id="readD" open>
+      <summary><span class="lbl" id="rdLbl">—</span><b id="rdMini">—</b><span class="chev" aria-hidden="true"></span></summary>
+      <div class="big" id="rdBig">—</div>
+      <dl class="facts" id="facts"></dl>
+      <div class="chain" id="chain"></div>
+    </details>
+
+    <div class="card" id="beamCard" hidden>
+      <h2>Añadir a la viga</h2>
+      <div class="row"><label for="bL" style="flex:1">Longitud de la viga (m)</label><input type="number" id="bL" min="0.5" max="100" step="0.5" value="6"></div>
+      <div class="grid3" id="addBtns">
+        <button class="btn" data-add="pin" title="Apoyo fijo (articulado): impide subir, bajar y deslizar">▲ Fijo</button>
+        <button class="btn" data-add="roller" title="Apoyo móvil (deslizante): solo impide subir y bajar">◓ Móvil</button>
+        <button class="btn" data-add="fixed" title="Empotramiento: impide moverse y girar">▮ Empotr.</button>
+        <button class="btn" data-add="point" title="Carga puntual (kN)">↓ Puntual</button>
+        <button class="btn" data-add="dist" title="Carga repartida (kN/m), uniforme o triangular">⇊ Repartida</button>
+        <button class="btn" data-add="moment" title="Momento aplicado (kN·m)">↺ Momento</button>
+      </div>
+    </div>
+
+    <div class="card" id="selCard">
+      <h2 id="selTitle">Selección</h2>
+      <div id="selBody"></div>
+    </div>
+
+    <div class="card">
+      <div class="row"><select id="ex" aria-label="Cargar ejemplo"></select></div>
+      <div class="row" id="fileRow" hidden><button class="btn" id="openBtn" style="flex:1" title="Abrir un diseño guardado en un fichero .json (también puedes arrastrarlo al lienzo)">📂 Abrir…</button><button class="btn" id="saveBtn" style="flex:1" title="Guardar todo el diseño en un fichero .json (Ctrl+S)">💾 Guardar…</button></div>
+      <input type="file" id="openFile" accept=".json,application/json" hidden>
+      <div class="row"><button class="btn" id="undo" style="flex:1">Deshacer</button><button class="btn" id="clear" style="flex:1">Vaciar</button></div>
+    </div>
+  </aside>
+
+  <section class="tbl">
+    <h2 id="tblTitle">Barras</h2>
+    <div class="scroll">
+    <table class="stack"><thead id="th"></thead><tbody id="tb"></tbody></table>
+    </div>
+  </section>
+</main>
+
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0]?.cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script>
+{
+const $=id=>document.getElementById(id),TAU=Math.PI*2,DEG=Math.PI/180;
+const nf=(v,d=2)=>{if(v==null||!isFinite(v))return '—';if(Math.abs(v)<0.5*10**-d)v=0;return v.toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d})};
+const nm=v=>nf(v,2);// número corto con 2 decimales
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cv=$('cv'),ctx=cv.getContext('2d'),st=$('stage');
+let cw=0,ch=0,dpr=1;
+const probe=document.createElement('span');probe.style.display='none';document.body.appendChild(probe);
+let colKey='';const colCache=new Map();
+function css(v){const k=(document.documentElement.dataset.theme||'')+matchMedia('(prefers-color-scheme: dark)').matches;
+  if(k!==colKey){colCache.clear();colKey=k}if(!colCache.has(v)){probe.style.color='var('+v+')';colCache.set(v,getComputedStyle(probe).color)}return colCache.get(v)}
+const alpha=(c,a)=>{const m=c.match(/\d+(\.\d+)?/g);return m?`rgba(${m[0]},${m[1]},${m[2]},${a})`:c};
+
+/* ---------- estado ---------- */
+// Estructura articulada (unidades: m y kN; y hacia arriba). sup: null | 'pin' (articulado fijo) | 'rollH' (deslizante sobre suelo) | 'rollV' (deslizante sobre pared)
+// Carga de un nudo: F={m: módulo en kN, a: ángulo en grados desde +x, antihorario; 270 = hacia abajo}
+const blankT=()=>({nodes:[],bars:[],labels:[],nid:1,bid:1,lid:1});
+// Viga horizontal de longitud L. sups: {type:'pin'|'roller'|'fixed', x}; loads: {type:'point', x, P (kN, + hacia abajo)} | {type:'dist', a, b, q1, q2 (kN/m, + hacia abajo)} | {type:'moment', x, M (kN·m, + antihorario)}
+// Las etiquetas de la viga van en x (m) y y (fracción de la altura del lienzo).
+const blankB=()=>({L:6,sups:[],loads:[],labels:[],nid:1,lid:1});
+let mode='truss',tool='move',showVals=true;
+let T=blankT(),B=blankB();
+let view={x:0,y:0,s:60};
+let sel=null;// {t:'node'|'bar'|'label'|'sup'|'load', id}
+let undoStack=[],RT=null,RB=null,dirty=true;
+const SNAP=0.5;
+
+const nodeById=id=>T.nodes.find(n=>n.id===id);
+const nodeName=n=>{const i=T.nodes.indexOf(n);return i<0?'?':i<26?String.fromCharCode(65+i):String.fromCharCode(65+i%26)+Math.floor(i/26)};
+const barName=b=>String(T.bars.indexOf(b)+1);
+const fxy=n=>n.F&&n.F.m?{x:n.F.m*Math.cos(n.F.a*DEG),y:n.F.m*Math.sin(n.F.a*DEG)}:{x:0,y:0};
+const supsSorted=()=>[...B.sups].sort((a,b)=>a.x-b.x||a.id-b.id);
+const supName=s=>String.fromCharCode(65+supsSorted().indexOf(s));
+const SUPN={pin:'Apoyo fijo',roller:'Apoyo móvil',fixed:'Empotramiento'};
+const TSUPN={pin:'Articulado fijo',rollH:'Deslizante (sobre el suelo)',rollV:'Deslizante (sobre una pared)'};
+
+/* ---------- resolución de sistemas lineales (Gauss con pivote parcial) ---------- */
+function gauss(A,b){const n=b.length;let mx=0;for(let i=0;i<n;i++)mx=Math.max(mx,Math.abs(A[i][i]));const tol=(mx||1)*1e-10;
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;if(Math.abs(A[p][c])<tol)return null;
+    if(p!==c){[A[p],A[c]]=[A[c],A[p]];[b[p],b[c]]=[b[c],b[p]]}
+    for(let r=c+1;r<n;r++){const f=A[r][c]/A[c][c];if(!f)continue;for(let k=c;k<n;k++)A[r][k]-=f*A[c][k];b[r]-=f*b[c]}}
+  const x=new Array(n).fill(0);for(let i=n-1;i>=0;i--){let s=b[i];for(let k=i+1;k<n;k++)s-=A[i][k]*x[k];x[i]=s/A[i][i]}return x}
+const zeros=n=>Array.from({length:n},()=>new Array(n).fill(0));
+
+/* ---------- cálculo de la estructura articulada (método de rigidez, EA igual en todas las barras) ---------- */
+// En una estructura isostática el resultado no depende de EA (es el del método de los nudos); en una hiperestática se supone EA constante.
+function solveTruss(){
+  const bars=T.bars.filter(b=>nodeById(b.a)&&nodeById(b.b)&&b.a!==b.b),used=new Set();bars.forEach(b=>{used.add(b.a);used.add(b.b)});
+  const N=T.nodes.filter(n=>used.has(n.id)),idx=new Map(N.map((n,i)=>[n.id,i]));
+  const loose=T.nodes.filter(n=>!used.has(n.id)&&n.F&&n.F.m);
+  const res={ok:false,n:N.length,b:bars.length,r:0,deg:0,N:new Map(),R:new Map(),loose,why:''};
+  if(!bars.length){res.why='empty';return res}
+  const nd=2*N.length,K=zeros(nd),F=new Array(nd).fill(0),fixed=new Array(nd).fill(false);
+  for(const b of bars){const p=nodeById(b.a),q=nodeById(b.b),L=Math.hypot(q.x-p.x,q.y-p.y);if(L<1e-9){res.why='zero';return res}
+    const c=(q.x-p.x)/L,s=(q.y-p.y)/L,k=1/L,m=[[c*c,c*s],[c*s,s*s]],ia=2*idx.get(b.a),ib=2*idx.get(b.b);
+    for(let i=0;i<2;i++)for(let j=0;j<2;j++){const v=k*m[i][j];K[ia+i][ia+j]+=v;K[ib+i][ib+j]+=v;K[ia+i][ib+j]-=v;K[ib+i][ia+j]-=v}}
+  for(const n of N){const i=2*idx.get(n.id),f=fxy(n);F[i]=f.x;F[i+1]=f.y;
+    if(n.sup==='pin'){fixed[i]=fixed[i+1]=true}else if(n.sup==='rollH')fixed[i+1]=true;else if(n.sup==='rollV')fixed[i]=true}
+  res.r=fixed.filter(Boolean).length;res.deg=res.b+res.r-2*res.n;
+  const free=[];for(let i=0;i<nd;i++)if(!fixed[i])free.push(i);
+  const u=new Array(nd).fill(0);
+  if(free.length){const A=free.map(i=>free.map(j=>K[i][j])),x=gauss(A,free.map(i=>F[i]));if(!x){res.why='mech';return res}free.forEach((i,k)=>u[i]=x[k])}
+  if(!res.r){res.why='mech';return res}
+  let fmax=0;for(const n of N){const f=fxy(n);fmax=Math.max(fmax,Math.hypot(f.x,f.y))}
+  const tol=1e-9*(1+fmax);
+  for(const b of bars){const p=nodeById(b.a),q=nodeById(b.b),L=Math.hypot(q.x-p.x,q.y-p.y),c=(q.x-p.x)/L,s=(q.y-p.y)/L,ia=2*idx.get(b.a),ib=2*idx.get(b.b);
+    let v=(c*(u[ib]-u[ia])+s*(u[ib+1]-u[ia+1]))/L;if(Math.abs(v)<tol)v=0;res.N.set(b.id,v)}
+  for(const n of N){if(!n.sup)continue;const i=2*idx.get(n.id);let rx=0,ry=0;
+    for(let j=0;j<nd;j++){rx+=K[i][j]*u[j];ry+=K[i+1][j]*u[j]}rx-=F[i];ry-=F[i+1];
+    if(!fixed[i]||Math.abs(rx)<tol)rx=0;if(!fixed[i+1]||Math.abs(ry)<tol)ry=0;res.R.set(n.id,{x:rx,y:ry})}
+  res.ok=true;return res}
+
+/* ---------- cálculo de la viga (elementos de viga de Euler-Bernoulli, EI constante) ---------- */
+// Las reacciones salen exactas para vigas isostáticas e hiperestáticas; después V(x) y M(x) se obtienen por equilibrio de la parte izquierda.
+function solveBeam(){
+  const L=B.L,res={ok:false,why:'',xs:[],R:new Map(),deg:0,forces:[],couples:[],dists:[]};
+  const cl=x=>Math.max(0,Math.min(L,x));
+  const dists=B.loads.filter(l=>l.type==='dist').map(l=>({a:cl(Math.min(l.a,l.b)),b:cl(Math.max(l.a,l.b)),q1:l.a<=l.b?l.q1:l.q2,q2:l.a<=l.b?l.q2:l.q1})).filter(d=>d.b-d.a>1e-9);
+  let xs=[0,L];for(const s of B.sups)xs.push(cl(s.x));for(const l of B.loads){if(l.type==='dist')continue;xs.push(cl(l.x))}for(const d of dists)xs.push(d.a,d.b);
+  xs.sort((a,b)=>a-b);xs=xs.filter((x,i)=>!i||x-xs[i-1]>1e-9);res.xs=xs;
+  const at=x=>{let k=0,bd=1e9;xs.forEach((v,i)=>{const d=Math.abs(v-x);if(d<bd){bd=d;k=i}});return k};
+  res.deg=B.sups.reduce((s,p)=>s+(p.type==='fixed'?3:p.type==='pin'?2:1),0)-3;
+  if(!B.sups.length){res.why='nosup';return res}
+  const nn=xs.length,nd=2*nn,K=zeros(nd),F=new Array(nd).fill(0),fixed=new Array(nd).fill(false);
+  for(let e=0;e<nn-1;e++){const l=xs[e+1]-xs[e],l2=l*l,l3=l2*l,k=[[12,6*l,-12,6*l],[6*l,4*l2,-6*l,2*l2],[-12,-6*l,12,-6*l],[6*l,2*l2,-6*l,4*l2]],o=2*e;
+    for(let i=0;i<4;i++)for(let j=0;j<4;j++)K[o+i][o+j]+=k[i][j]/l3;
+    for(const d of dists){if(xs[e]<d.a-1e-9||xs[e+1]>d.b+1e-9)continue;const q=x=>d.q1+(d.q2-d.q1)*(x-d.a)/(d.b-d.a),w1=q(xs[e]),w2=q(xs[e+1]);
+      F[o]-=(7*w1+3*w2)*l/20;F[o+1]-=(3*w1+2*w2)*l2/60;F[o+2]-=(3*w1+7*w2)*l/20;F[o+3]+=(2*w1+3*w2)*l2/60}}
+  for(const ld of B.loads){if(ld.type==='point')F[2*at(cl(ld.x))]-=ld.P;else if(ld.type==='moment')F[2*at(cl(ld.x))+1]+=ld.M}
+  for(const s of B.sups){const i=at(cl(s.x));fixed[2*i]=true;if(s.type==='fixed')fixed[2*i+1]=true}
+  const free=[];for(let i=0;i<nd;i++)if(!fixed[i])free.push(i);
+  const u=new Array(nd).fill(0);
+  if(free.length){const x=gauss(free.map(i=>free.map(j=>K[i][j])),free.map(i=>F[i]));if(!x){res.why='mech';return res}free.forEach((i,k)=>u[i]=x[k])}
+  const r=i=>{let s=-F[i];for(let j=0;j<nd;j++)s+=K[i][j]*u[j];return s};
+  let qmax=0;for(const l of B.loads)qmax=Math.max(qmax,Math.abs(l.P||0),Math.abs(l.M||0),Math.abs(l.q1||0)*L,Math.abs(l.q2||0)*L);const tol=1e-9*(1+qmax);
+  // si dos apoyos caen en el mismo punto, la reacción se asigna al primero
+  const done=new Set();
+  for(const s of supsSorted()){const i=at(cl(s.x));if(done.has(i)){res.R.set(s.id,{y:0,m:0,x:cl(s.x)});continue}done.add(i);
+    let ry=r(2*i),rm=fixed[2*i+1]?r(2*i+1):0;if(Math.abs(ry)<tol)ry=0;if(Math.abs(rm)<tol)rm=0;res.R.set(s.id,{y:ry,m:rm,x:cl(s.x)})}
+  res.forces=[...[...res.R.values()].map(R=>({x:R.x,F:R.y})),...B.loads.filter(l=>l.type==='point').map(l=>({x:cl(l.x),F:-l.P}))];
+  res.couples=[...[...res.R.values()].filter(R=>R.m).map(R=>({x:R.x,C:R.m})),...B.loads.filter(l=>l.type==='moment').map(l=>({x:cl(l.x),C:l.M}))];
+  res.dists=dists;res.tol=tol;res.ok=true;
+  // puntos clave y extremos
+  res.pts=xs.map(x=>({x,vl:Vx(res,x,false),vr:Vx(res,x,true),m:Mx(res,x,true),ml:Mx(res,x,false)}));
+  let mx={v:-Infinity,x:0},mn={v:Infinity,x:0},vm={v:0,x:0};
+  const take=(x,right)=>{const m=Mx(res,x,right),v=Vx(res,x,right);if(m>mx.v)mx={v:m,x};if(m<mn.v)mn={v:m,x};if(Math.abs(v)>Math.abs(vm.v))vm={v,x}};
+  for(let e=0;e<nn-1;e++){const a=xs[e],b=xs[e+1];take(a,true);take(b,false);
+    // máximo del flector donde el cortante se anula dentro del tramo
+    const n=40;let pa=a,va=Vx(res,a,true);for(let k=1;k<=n;k++){const pb=k===n?b:a+(b-a)*k/n,vb=k===n?Vx(res,b,false):Vx(res,pb,true);
+      if(k<n)take(pb,true);if(va*vb<0){let lo=pa,hi=pb,vlo=va;for(let it=0;it<60;it++){const mid=(lo+hi)/2,vm2=Vx(res,mid,true);if(vlo*vm2<=0)hi=mid;else{lo=mid;vlo=vm2}}take((lo+hi)/2,true)}pa=pb;va=vb}}
+  const fix=o=>{if(Math.abs(o.v)<tol)o.v=0;return o};res.Mmax=fix(mx);res.Mmin=fix(mn);res.Vmax=fix(vm);
+  return res}
+function distInt(d,x){if(x<=d.a)return{W:0,Mx:0};const e=Math.min(x,d.b),len=e-d.a,k=(d.q2-d.q1)/(d.b-d.a);
+  const W=d.q1*len+k*len*len/2;return{W,Mx:(x-d.a)*W-(d.q1*len*len/2+k*len*len*len/3)}}
+// cortante (positivo si la resultante de lo que hay a la izquierda sube) y flector (positivo si la viga se curva hacia arriba: fibra inferior traccionada)
+function Vx(R,x,right){let v=0;for(const f of R.forces)if(f.x<x-1e-12||(right&&f.x<=x+1e-12))v+=f.F;for(const d of R.dists)v-=distInt(d,x).W;return Math.abs(v)<R.tol?0:v}
+function Mx(R,x,right){let m=0;const on=p=>p<x-1e-12||(right&&p<=x+1e-12);for(const f of R.forces)if(on(f.x))m+=f.F*(x-f.x);for(const c of R.couples)if(on(c.x))m-=c.C;for(const d of R.dists)m-=distInt(d,x).Mx;return Math.abs(m)<R.tol?0:m}
+
+/* ---------- ejemplos ---------- */
+function mkT(pts,bars,sups,loads){const t=blankT();pts.forEach((p,i)=>t.nodes.push({id:i+1,x:p[0],y:p[1],sup:null,F:null}));t.nid=pts.length+1;
+  bars.forEach(([a,b],i)=>t.bars.push({id:i+1,a:a+1,b:b+1}));t.bid=bars.length+1;
+  for(const[i,s]of Object.entries(sups))t.nodes[i].sup=s;for(const[i,f]of Object.entries(loads))t.nodes[i].F={m:f[0],a:f[1]};return t}
+// bars desde texto: "0-1 1-2"
+const bl=s=>s.trim().split(/\s+/).map(p=>p.split('-').map(Number));
+const EXT={
+  tri:['Triángulo con carga en el vértice',()=>mkT([[0,0],[4,0],[2,2]],bl('0-1 1-2 2-0'),{0:'pin',1:'rollH'},{2:[10,270]})],
+  cercha:['Cercha de cubierta (pendolón)',()=>mkT([[0,0],[2,1.5],[4,3],[6,1.5],[8,0],[4,0]],bl('0-1 1-2 2-3 3-4 0-5 5-4 2-5 1-5 3-5'),{0:'pin',4:'rollH'},{1:[10,270],2:[10,270],3:[10,270]})],
+  pratt:['Celosía Pratt (puente)',()=>{const p=[];for(let i=0;i<=6;i++)p.push([2*i,0]);for(let i=1;i<=5;i++)p.push([2*i,2]);
+    const b=[];for(let i=0;i<6;i++)b.push([i,i+1]);for(let i=7;i<11;i++)b.push([i,i+1]);b.push([0,7],[11,6]);for(let i=1;i<=5;i++)b.push([i,i+6]);b.push([7,2],[8,3],[10,3],[11,4]);
+    return mkT(p,b,{0:'pin',6:'rollH'},{1:[10,270],2:[10,270],3:[10,270],4:[10,270],5:[10,270]})}],
+  howe:['Celosía Howe',()=>{const p=[];for(let i=0;i<=6;i++)p.push([2*i,0]);for(let i=1;i<=5;i++)p.push([2*i,2]);
+    const b=[];for(let i=0;i<6;i++)b.push([i,i+1]);for(let i=7;i<11;i++)b.push([i,i+1]);b.push([0,7],[11,6]);for(let i=1;i<=5;i++)b.push([i,i+6]);b.push([1,8],[2,9],[4,9],[5,10]);
+    return mkT(p,b,{0:'pin',6:'rollH'},{1:[10,270],2:[10,270],3:[10,270],4:[10,270],5:[10,270]})}],
+  warren:['Celosía Warren',()=>{const p=[];for(let i=0;i<=4;i++)p.push([3*i,0]);for(let i=0;i<4;i++)p.push([3*i+1.5,2.5]);
+    const b=[];for(let i=0;i<4;i++)b.push([i,i+1],[i,i+5],[i+5,i+1]);for(let i=5;i<8;i++)b.push([i,i+1]);
+    return mkT(p,b,{0:'pin',4:'rollH'},{1:[15,270],2:[15,270],3:[15,270]})}],
+  mensula:['Ménsula anclada a una pared',()=>mkT([[0,0],[0,2],[2,2],[2,0],[4,2]],bl('0-3 1-2 1-3 2-3 2-4 3-4'),{0:'pin',1:'pin'},{4:[10,270]})],
+  grua:['Grúa: carga inclinada',()=>mkT([[0,0],[3,0],[0,3],[3,3],[6,3]],bl('0-1 0-2 1-3 2-3 0-3 3-4 1-4'),{0:'pin',1:'rollH'},{4:[8,250],2:[5,0]})],
+  hiper:['Recuadro con dos diagonales (hiperestática)',()=>mkT([[0,0],[3,0],[3,3],[0,3]],bl('0-1 1-2 2-3 3-0 0-2 1-3'),{0:'pin',1:'rollH'},{3:[10,0],2:[10,270]})],
+  mec:['Recuadro sin diagonal (mecanismo)',()=>mkT([[0,0],[3,0],[3,3],[0,3]],bl('0-1 1-2 2-3 3-0'),{0:'pin',1:'rollH'},{3:[10,0]})],
+  vacia:['Solo dos apoyos (lienzo en blanco)',()=>mkT([[0,0],[6,0]],[],{0:'pin',1:'rollH'},{})]
+};
+function mkB(L,sups,loads){const b=blankB();b.L=L;let id=1;for(const s of sups)b.sups.push({id:id++,type:s[0],x:s[1]});
+  for(const l of loads){const o={id:id++,type:l[0]};if(l[0]==='point'){o.x=l[1];o.P=l[2]}else if(l[0]==='moment'){o.x=l[1];o.M=l[2]}else{o.a=l[1];o.b=l[2];o.q1=l[3];o.q2=l[4]??l[3]}b.loads.push(o)}b.nid=id;return b}
+const EXB={
+  bp:['Biapoyada con carga puntual centrada',()=>mkB(6,[['pin',0],['roller',6]],[['point',3,10]])],
+  bq:['Biapoyada con carga repartida',()=>mkB(6,[['pin',0],['roller',6]],[['dist',0,6,5]])],
+  bpp:['Biapoyada con varias cargas',()=>mkB(10,[['pin',0],['roller',10]],[['point',3,12],['point',7,8],['dist',5,10,2]])],
+  btri:['Biapoyada con carga triangular',()=>mkB(6,[['pin',0],['roller',6]],[['dist',0,6,0,9]])],
+  bm:['Biapoyada con un momento aplicado',()=>mkB(6,[['pin',0],['roller',6]],[['moment',2,12]])],
+  vp:['Voladizo (ménsula) con carga en el extremo',()=>mkB(3,[['fixed',0]],[['point',3,10]])],
+  vq:['Voladizo con carga repartida',()=>mkB(4,[['fixed',0]],[['dist',0,4,4]])],
+  bv:['Viga con voladizo',()=>mkB(8,[['pin',0],['roller',6]],[['dist',0,8,5],['point',8,8]])],
+  cont:['Viga continua de dos vanos (hiperestática)',()=>mkB(10,[['pin',0],['roller',5],['roller',10]],[['dist',0,10,4]])],
+  bemp:['Biempotrada con carga centrada (hiperestática)',()=>mkB(6,[['fixed',0],['fixed',6]],[['point',3,10]])],
+  bvac:['Solo dos apoyos (viga sin cargas)',()=>mkB(6,[['pin',0],['roller',6]],[])]
+};
+function fillExamples(){const E=mode==='truss'?EXT:EXB;$('ex').innerHTML='<option value="">Cargar un ejemplo…</option>'+Object.entries(E).map(([k,v])=>`<option value="${k}">${esc(v[0])}</option>`).join('')}
+function example(k){const E=mode==='truss'?EXT:EXB;if(!E[k])return;snapshot();if(mode==='truss'){T=E[k][1]();fit()}else B=E[k][1]();sel=null;changed()}
+
+/* ---------- deshacer ---------- */
+function snapshot(){undoStack.push(JSON.stringify({mode,T,B}));if(undoStack.length>200)undoStack.shift()}
+function undo(){if(!undoStack.length){toast('No hay nada que deshacer.');return}const o=JSON.parse(undoStack.pop());T=o.T;B=o.B;if(o.mode!==mode)setMode(o.mode,true);sel=null;changed()}
+
+/* ---------- avisos ---------- */
+let toastT=0;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),3600)}
+let warnHide='';
+function warn(m){const w=$('warn');if(!m||m===warnHide){w.style.display='none';return}$('warnTxt').textContent=m;w.style.display='block'}
+$('warnX').onclick=()=>{warnHide=$('warnTxt').textContent;$('warn').style.display='none'};
+
+/* ---------- vista ---------- */
+const toS=p=>({x:view.x+p.x*view.s,y:view.y-p.y*view.s});
+const toW=(x,y)=>({x:(x-view.x)/view.s,y:(view.y-y)/view.s});
+function fit(){if(!cw)return;const ns=T.nodes;if(!ns.length){view={x:cw/2,y:ch/2,s:60};return}
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const n of ns){x0=Math.min(x0,n.x);x1=Math.max(x1,n.x);y0=Math.min(y0,n.y);y1=Math.max(y1,n.y)}
+  const tb=document.querySelector('.tools').offsetHeight+20,hb=document.querySelector('.hint').offsetHeight*0.6,mx=Math.min(200,cw*0.22),
+    w=Math.max(x1-x0,1),h=Math.max(y1-y0,1),s=Math.max(8,Math.min(220,Math.min((cw-mx)/w,(ch-tb-hb-150)/h)));
+  view={s,x:cw/2-(x0+x1)/2*s,y:tb+70+(ch-tb-hb-150)/2+(y0+y1)/2*s};dirty=true}
+function zoomAt(f,sx,sy){const w=toW(sx,sy);view.s=Math.max(5,Math.min(600,view.s*f));view.x=sx-w.x*view.s;view.y=sy+w.y*view.s;dirty=true}
+// geometría de la viga en pantalla
+function bg(){const ml=Math.max(58,cw*0.07),mr=Math.max(76,cw*0.07),w=Math.max(10,cw-ml-mr),tb=document.querySelector('.tools').offsetHeight+10,hb=document.querySelector('.hint').offsetHeight+16,
+    yb=tb+100,h1=yb+150,rest=Math.max(200,ch-hb-h1),h2=Math.round(rest*0.46);
+  return{ml,w,sx:x=>ml+x/B.L*w,toX:px=>(px-ml)/w*B.L,yb,h1,h2,vy0:h1,my0:h1+h2,yend:h1+rest}}
+const bSnap=()=>B.L<=5?0.05:B.L<=25?0.1:0.25;
+
+/* ---------- dibujo ---------- */
+function arrow(x1,y1,x2,y2,col,w=2.5,hs=11){ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=w;const a=Math.atan2(y2-y1,x2-x1);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2-Math.cos(a)*hs*0.8,y2-Math.sin(a)*hs*0.8);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x2,y2);ctx.lineTo(x2-hs*Math.cos(a-0.38),y2-hs*Math.sin(a-0.38));ctx.lineTo(x2-hs*Math.cos(a+0.38),y2-hs*Math.sin(a+0.38));ctx.closePath();ctx.fill()}
+function tag(txt,x,y,col,align='center',size=13,bgOn=true){ctx.font=`600 ${size}px Barlow,system-ui,sans-serif`;ctx.textAlign=align;ctx.textBaseline='middle';
+  if(bgOn){const w=ctx.measureText(txt).width+8,x0=align==='center'?x-w/2:align==='left'?x-4:x-w+4;ctx.fillStyle=alpha(css('--paper'),0.85);ctx.beginPath();ctx.roundRect(x0,y-size*0.7,w,size*1.4,4);ctx.fill()}
+  ctx.fillStyle=col;ctx.fillText(txt,x,y)}
+function hatch(x0,y,x1,col,down=true){ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(x1,y);ctx.stroke();ctx.lineWidth=1.2;ctx.beginPath();
+  for(let x=x0+4;x<=x1;x+=7){ctx.moveTo(x,y);ctx.lineTo(x-6,y+(down?7:-7))}ctx.stroke()}
+// símbolo de apoyo, dibujado en coordenadas locales con el suelo «abajo» (+y)
+function supSym(type,col){const ink=col;ctx.lineWidth=2;ctx.strokeStyle=ink;ctx.fillStyle=css('--card');
+  if(type==='pin'){ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-14,22);ctx.lineTo(14,22);ctx.closePath();ctx.fill();ctx.stroke();hatch(-20,22,20,ink)}
+  else{ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-13,17);ctx.lineTo(13,17);ctx.closePath();ctx.fill();ctx.stroke();
+    for(const x of[-7,7]){ctx.beginPath();ctx.arc(x,21.5,4,0,TAU);ctx.fill();ctx.stroke()}hatch(-20,26,20,ink)}}
+function drawGrid(){const grid=css('--grid'),grid2=css('--grid2');let step=1;while(step*view.s<18)step*=step===1?5:2;
+  const minor=step*view.s>110?step/2:0;
+  const lines=(st,col)=>{const px=st*view.s;ctx.strokeStyle=col;ctx.lineWidth=1;ctx.beginPath();
+    for(let x=((view.x%px)+px)%px;x<cw;x+=px){ctx.moveTo(Math.round(x)+.5,0);ctx.lineTo(Math.round(x)+.5,ch)}
+    for(let y=((view.y%px)+px)%px;y<ch;y+=px){ctx.moveTo(0,Math.round(y)+.5);ctx.lineTo(cw,Math.round(y)+.5)}ctx.stroke()};
+  if(minor)lines(minor,grid);lines(step,minor?grid2:grid);
+  // escala
+  const px=step*view.s,x1=cw-16,x0=x1-px,y=ch-16,ink=css('--mute');ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x0,y-5);ctx.lineTo(x0,y);ctx.lineTo(x1,y);ctx.lineTo(x1,y-5);ctx.stroke();
+  tag(nf(step,step<1?1:0)+' m',(x0+x1)/2,y-11,ink,'center',12,false)}
+let hover=null,pend=null,pv=null;// hover: punto del ratón (mundo); pend: inicio de una barra; pv: barra en curso {a,b}
+function drawTruss(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),mot=css('--motor'),reac=css('--reac'),steel=css('--steel'),load=css('--load'),R=RT;
+  drawGrid();
+  let nmax=0;if(R.ok)for(const v of R.N.values())nmax=Math.max(nmax,Math.abs(v));
+  // barras
+  for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const P=toS(p),Q=toS(q),on=sel&&sel.t==='bar'&&sel.id===b.id;
+    const N=R.ok?R.N.get(b.id):null,col=N==null?steel:N>0?out:N<0?mot:mute,w=N==null||!nmax?5:3+6*Math.abs(N)/nmax;
+    ctx.lineCap='round';if(on){ctx.strokeStyle=alpha(out,0.35);ctx.lineWidth=w+10;ctx.beginPath();ctx.moveTo(P.x,P.y);ctx.lineTo(Q.x,Q.y);ctx.stroke()}
+    ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(P.x,P.y);ctx.lineTo(Q.x,Q.y);ctx.stroke()}
+  // barra en construcción
+  const a=pv?pv.a:pend,bq=pv?pv.b:pend&&hover?snapPt(hover):null;
+  if(a&&bq){const P=toS(a),Q=toS(bq);ctx.setLineDash([8,6]);ctx.strokeStyle=out;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(P.x,P.y);ctx.lineTo(Q.x,Q.y);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle=out;ctx.beginPath();ctx.arc(Q.x,Q.y,5,0,TAU);ctx.fill();const L=Math.hypot(bq.x-a.x,bq.y-a.y);if(L>0)tag(nm(L)+' m',(P.x+Q.x)/2,(P.y+Q.y)/2-14,out)}
+  // apoyos
+  for(const n of T.nodes){if(!n.sup)continue;const P=toS(n);ctx.save();ctx.translate(P.x,P.y);if(n.sup==='rollV')ctx.rotate(Math.PI/2);supSym(n.sup==='pin'?'pin':'roll',ink);ctx.restore()}
+  // nudos
+  for(const n of T.nodes){const P=toS(n),on=sel&&sel.t==='node'&&sel.id===n.id;
+    if(on){ctx.fillStyle=alpha(out,0.3);ctx.beginPath();ctx.arc(P.x,P.y,13,0,TAU);ctx.fill()}
+    ctx.fillStyle=css('--card');ctx.strokeStyle=on?out:ink;ctx.lineWidth=on?3:2;ctx.beginPath();ctx.arc(P.x,P.y,6.5,0,TAU);ctx.fill();ctx.stroke();
+    tag(nodeName(n),P.x-12,P.y-14,mute,'right',13,false)}
+  // cargas
+  for(const n of T.nodes){if(!n.F||!n.F.m)continue;const P=toS(n),dx=Math.cos(n.F.a*DEG),dy=-Math.sin(n.F.a*DEG);
+    const clash=T.bars.some(b=>{if(b.a!==n.id&&b.b!==n.id)return false;const o=nodeById(b.a===n.id?b.b:b.a);if(!o)return false;const Q=toS(o),l=Math.hypot(Q.x-P.x,Q.y-P.y)||1;return((Q.x-P.x)*-dx+(Q.y-P.y)*-dy)/l>0.82});
+    if(!clash){arrow(P.x-dx*66,P.y-dy*66,P.x-dx*9,P.y-dy*9,load,3,12);tag(nm(n.F.m)+' kN',P.x-dx*82,P.y-dy*80,load,'center',13)}
+    else{arrow(P.x+dx*9,P.y+dy*9,P.x+dx*66,P.y+dy*66,load,3,12);tag(nm(n.F.m)+' kN',P.x+dx*84,P.y+dy*82,load,'center',13)}}
+  // reacciones
+  if(R.ok&&showVals)for(const n of T.nodes){const r=R.R.get(n.id);if(!r)continue;const P=toS(n);
+    if(r.y){const y0=P.y+40,y1=y0+44;if(r.y>0)arrow(P.x,y1,P.x,y0,reac,2.5);else arrow(P.x,y0,P.x,y1,reac,2.5);tag('Ry = '+nm(Math.abs(r.y))+' kN',P.x,y1+12,reac)}
+    if(r.x){const yy=n.sup==='rollV'?P.y-30:P.y+12,x0=n.sup==='rollV'?P.x-34:P.x-24,x1=x0-48;if(r.x>0)arrow(x1,yy,x0,yy,reac,2.5);else arrow(x0,yy,x1,yy,reac,2.5);tag('Rx = '+nm(Math.abs(r.x))+' kN',x1-4,yy,reac,'right')}}
+  // valores de los axiles
+  if(R.ok&&showVals)for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const P=toS(p),Q=toS(q),N=R.N.get(b.id);if(N==null)continue;
+    tag(N?nm(Math.abs(N))+(N>0?' T':' C'):'0',(P.x+Q.x)/2,(P.y+Q.y)/2,N>0?out:N<0?mot:mute,'center',13)}
+  drawLabels()}
+function drawBeam(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),mot=css('--motor'),reac=css('--reac'),load=css('--load'),brass=css('--brass'),brassd=css('--brassd'),g=bg(),R=RB,L=B.L;
+  ctx.fillStyle=css('--paper');ctx.fillRect(0,0,cw,ch);
+  const x0=g.sx(0),x1=g.sx(L),yb=g.yb,top=yb-7,bot=yb+7;
+  // separadores de los paneles
+  ctx.strokeStyle=css('--line');ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,g.h1+.5);ctx.lineTo(cw,g.h1+.5);ctx.moveTo(0,g.my0+.5);ctx.lineTo(cw,g.my0+.5);ctx.moveTo(0,g.yend+.5);ctx.lineTo(cw,g.yend+.5);ctx.stroke();
+  // líneas de referencia en los puntos clave
+  const keys=R.xs||[0,L];ctx.setLineDash([3,5]);ctx.strokeStyle=css('--grid2');ctx.beginPath();for(const x of keys){const X=Math.round(g.sx(x))+.5;ctx.moveTo(X,bot+4);ctx.lineTo(X,g.yend)}ctx.stroke();ctx.setLineDash([]);
+  // cargas repartidas
+  let qm=0;for(const l of B.loads)if(l.type==='dist')qm=Math.max(qm,Math.abs(l.q1),Math.abs(l.q2));qm=qm||1;
+  for(const l of B.loads){if(l.type!=='dist')continue;const a=Math.min(l.a,l.b),b=Math.max(l.a,l.b),q1=l.a<=l.b?l.q1:l.q2,q2=l.a<=l.b?l.q2:l.q1,A=g.sx(a),Bx=g.sx(b),h=q=>8+44*Math.abs(q)/qm,on=sel&&sel.t==='load'&&sel.id===l.id,col=on?out:load;
+    ctx.fillStyle=alpha(col,on?0.16:0.08);ctx.beginPath();ctx.moveTo(A,top);ctx.lineTo(A,top-h(q1));ctx.lineTo(Bx,top-h(q2));ctx.lineTo(Bx,top);ctx.closePath();ctx.fill();
+    ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(A,top-h(q1));ctx.lineTo(Bx,top-h(q2));ctx.stroke();
+    const n=Math.max(2,Math.round((Bx-A)/24));for(let i=0;i<=n;i++){const X=A+(Bx-A)*i/n,q=q1+(q2-q1)*i/n;if(Math.abs(q)<1e-9)continue;const H=h(q);if(q>0)arrow(X,top-H,X,top-1,col,1.6,7);else arrow(X,top-1,X,top-H,col,1.6,7)}
+    const lbl=Math.abs(q1-q2)<1e-9?nm(q1)+' kN/m':nm(q1)+' → '+nm(q2)+' kN/m';tag(lbl,(A+Bx)/2,top-Math.max(h(q1),h(q2))-12,col)}
+  // viga
+  ctx.fillStyle=alpha(css('--steel'),0.55);ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.beginPath();ctx.rect(x0,top,x1-x0,bot-top);ctx.fill();ctx.stroke();
+  // apoyos
+  for(const s of B.sups){const X=g.sx(s.x),on=sel&&sel.t==='sup'&&sel.id===s.id,col=on?out:ink;
+    if(s.type==='fixed'){const side=s.x<L*0.02?-1:s.x>L*0.98?1:0;ctx.strokeStyle=col;ctx.lineWidth=3;
+      if(side){const wx=X+side*2;ctx.beginPath();ctx.moveTo(wx,yb-30);ctx.lineTo(wx,yb+30);ctx.stroke();ctx.lineWidth=1.2;ctx.beginPath();for(let y=yb-28;y<=yb+30;y+=7){ctx.moveTo(wx,y);ctx.lineTo(wx+side*8,y-6)}ctx.stroke()}
+      else{ctx.strokeRect(X-6,yb-26,12,52);ctx.lineWidth=1.2;ctx.beginPath();for(let y=yb-22;y<=yb+24;y+=7){ctx.moveTo(X-6,y);ctx.lineTo(X+6,y-5)}ctx.stroke()}}
+    else{ctx.save();ctx.translate(X,bot);supSym(s.type==='pin'?'pin':'roll',col);ctx.restore()}
+    tag(supName(s),X,bot+(s.type==='fixed'?34:40),mute,'center',13,false)}
+  // cargas puntuales y momentos
+  for(const l of B.loads){const on=sel&&sel.t==='load'&&sel.id===l.id,col=on?out:load;
+    if(l.type==='point'){const X=g.sx(l.x);if(l.P>=0)arrow(X,top-70,X,top-1,col,3,12);else arrow(X,top-1,X,top-70,col,3,12);tag(nm(Math.abs(l.P))+' kN',X,top-82,col)}
+    else if(l.type==='moment'){const X=g.sx(l.x),r=20,ccw=l.M>=0;ctx.strokeStyle=col;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(X,yb,r,Math.PI*0.75,Math.PI*2.25);ctx.stroke();
+      const ea=ccw?Math.PI*0.75:Math.PI*2.25,ex=X+r*Math.cos(ea),ey=yb+r*Math.sin(ea),tx=ccw?Math.sin(ea):-Math.sin(ea),ty=ccw?-Math.cos(ea):Math.cos(ea);
+      ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(ex+tx*10,ey+ty*10);ctx.lineTo(ex-ty*6,ey+tx*6);ctx.lineTo(ex+ty*6,ey-tx*6);ctx.closePath();ctx.fill();
+      tag(nm(Math.abs(l.M))+' kN·m',X,yb-r-14,col)}}
+  // reacciones
+  if(R.ok&&showVals)for(const s of B.sups){const r=R.R.get(s.id);if(!r)continue;const X=g.sx(s.x),y0=bot+50,y1=y0+38;
+    if(r.y){if(r.y>0)arrow(X,y1,X,y0,reac,2.5);else arrow(X,y0,X,y1,reac,2.5);tag((r.y>0?'↑ ':'↓ ')+nm(Math.abs(r.y))+' kN',X,y1+12,reac)}
+    if(r.m)tag('M = '+nm(Math.abs(r.m))+' kN·m '+(r.m>0?'↺':'↻'),X+(s.x>L/2?-10:10),y0+14,reac,s.x>L/2?'right':'left')}
+  // cotas
+  const yd=g.h1-16;ctx.strokeStyle=mute;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0,yd);ctx.lineTo(x1,yd);for(const x of keys){const X=g.sx(x);ctx.moveTo(X,yd-5);ctx.lineTo(X,yd+5)}ctx.stroke();
+  for(let i=0;i<keys.length-1;i++){const a=keys[i],b=keys[i+1],w=g.sx(b)-g.sx(a);if(w>34)tag(nm(b-a)+' m',(g.sx(a)+g.sx(b))/2,yd-9,mute,'center',12)}
+  tag('L = '+nm(L)+' m',x1+6,yd,ink,'left',13,false);
+  // diagramas
+  const diag=(y0,h,title,f,col,unit,pts)=>{ctx.save();ctx.beginPath();ctx.rect(0,y0+1,cw,h-1);ctx.clip();
+    tag(title,12,y0+14,ink,'left',14,false);const ya=y0+h/2+6;
+    ctx.strokeStyle=ink;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x0,ya);ctx.lineTo(x1,ya);ctx.stroke();
+    if(!R.ok){ctx.restore();return}
+    const P=[];for(let i=0;i<keys.length-1;i++){const a=keys[i],b=keys[i+1],n=Math.max(2,Math.ceil(90*(b-a)/L));for(let k=0;k<=n;k++){const x=a+(b-a)*k/n;P.push({x,v:f(x,k<n)})}}
+    let vmax=0;for(const p of P)vmax=Math.max(vmax,Math.abs(p.v));const sc=vmax?(h/2-30)/vmax:0,Y=v=>ya-v*sc;
+    ctx.fillStyle=alpha(col,0.18);ctx.beginPath();ctx.moveTo(x0,ya);for(const p of P)ctx.lineTo(g.sx(p.x),Y(p.v));ctx.lineTo(x1,ya);ctx.closePath();ctx.fill();
+    ctx.strokeStyle=col;ctx.lineWidth=2.5;ctx.lineJoin='round';ctx.beginPath();P.forEach((p,i)=>i?ctx.lineTo(g.sx(p.x),Y(p.v)):ctx.moveTo(g.sx(p.x),Y(p.v)));ctx.stroke();
+    tag('+',x0-30,ya-14,mute,'center',15,false);tag('−',x0-30,ya+14,mute,'center',15,false);
+    if(showVals)for(const p of pts){if(p.v==null)continue;const X=g.sx(p.x),yy=Y(p.v)+(p.v>=0?-12:12);tag(nm(p.v),X+(p.dx||0),yy,col,p.dx>0?'left':p.dx<0?'right':'center',12)}
+    ctx.restore()};
+  // valores del cortante a cada lado de los puntos clave; del flector en los puntos clave y en el máximo
+  const vp=[],mp=[];if(R.ok){for(const p of R.pts){const jump=Math.abs(p.vl-p.vr)>R.tol;if(p.x>0&&(jump||p.x>=L))vp.push({x:p.x,v:p.vl,dx:-4});if(p.x<L)vp.push({x:p.x,v:p.vr,dx:4});
+      mp.push({x:p.x,v:p.m});if(Math.abs(p.ml-p.m)>R.tol)mp.push({x:p.x,v:p.ml,dx:-4})}
+    for(const e of[R.Mmax,R.Mmin])if(e.v&&!R.pts.some(p=>Math.abs(p.x-e.x)<1e-6))mp.push({x:e.x,v:e.v})}
+  diag(g.vy0,g.h2,'Esfuerzo cortante V (kN)',(x,r)=>Vx(R,x,r),out,'kN',vp);
+  diag(g.my0,g.yend-g.my0,'Momento flector M (kN·m)',(x,r)=>Mx(R,x,r),brassd,'kN·m',mp);
+  drawLabels()}
+function drawLabels(){const out=css('--out'),ink=css('--ink'),L=curLabels();for(const l of L){if(editing&&editing.id===l.id)continue;const p=labPos(l),on=sel&&sel.t==='label'&&sel.id===l.id;
+  ctx.font='600 15px Barlow,system-ui,sans-serif';const w=ctx.measureText(l.text).width+14;ctx.fillStyle=css('--card');ctx.strokeStyle=on?out:css('--line');ctx.lineWidth=on?2.5:1;
+  ctx.beginPath();ctx.roundRect(p.x-w/2,p.y-13,w,26,6);ctx.fill();ctx.stroke();ctx.fillStyle=ink;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(l.text,p.x,p.y+1)}}
+const curLabels=()=>mode==='truss'?T.labels:B.labels;
+const labPos=l=>mode==='truss'?toS(l):{x:bg().sx(l.x),y:l.y*ch};
+function draw(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=css('--paper');ctx.fillRect(0,0,cw,ch);ctx.lineCap='butt';if(mode==='truss')drawTruss();else drawBeam()}
+
+/* ---------- panel de lectura, selección y tabla ---------- */
+const dl=rows=>rows.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('');
+function readTruss(){const R=RT;let lbl='Axil máximo',big='—',mini='—',cls='',facts=[],chain='',w='';
+  const cnt=`${R.n} · ${R.b} · ${R.r}`;
+  if(R.why==='empty'){chain='Dibuja barras con «╱ Barra», pon apoyos con «▲ Apoyo» y cargas con «↓ Carga». También puedes cargar un ejemplo.'}
+  else if(!R.ok){big='—';w=R.why==='zero'?'Hay una barra de longitud cero.':!R.r?'La estructura no tiene apoyos: añade al menos un apoyo fijo y uno deslizante.':'La estructura es un mecanismo (inestable): puede moverse sin deformar las barras. Añade barras para triangularla o cambia los apoyos.';
+    facts=[['Nudos · barras · reacciones',cnt],['Clasificación',R.r?'<span class="c">Inestable (mecanismo)</span>':'Sin apoyos']];
+    chain='Para que sea estable y se pueda calcular solo con equilibrio hace falta b + r = 2n (n nudos, b barras, r reacciones) y que esté bien triangulada.'}
+  else{let best=null;for(const b of T.bars){const N=R.N.get(b.id);if(N!=null&&(!best||Math.abs(N)>Math.abs(best.N)))best={b,N}}
+    let tmax=null,cmax=null;for(const b of T.bars){const N=R.N.get(b.id);if(N==null)continue;if(N>0&&(!tmax||N>tmax.N))tmax={b,N};if(N<0&&(!cmax||N<cmax.N))cmax={b,N}}
+    if(best&&best.N){big=nm(Math.abs(best.N))+'<small> kN</small>';mini=nm(Math.abs(best.N))+' kN';cls=best.N<0?'c':'';lbl='Axil máximo: barra '+barName(best.b)+' ('+nodeName(nodeById(best.b.a))+'–'+nodeName(nodeById(best.b.b))+'), '+(best.N>0?'tracción':'compresión')}
+    else{big='0<small> kN</small>';mini='0 kN';lbl='Axil máximo (no hay cargas)'}
+    const clsT=R.deg===0?'Isostática':R.deg>0?'Hiperestática de grado '+R.deg:'Estable con menos barras de las necesarias';
+    facts=[['Clasificación',clsT],['Nudos · barras · reacciones',cnt+` <span style="color:var(--mute);font-weight:400">(b + r = ${R.b+R.r}, 2n = ${2*R.n})</span>`],
+      ['Máx. tracción',tmax?`<span class="t">${nm(tmax.N)} kN</span> (barra ${barName(tmax.b)})`:'—'],['Máx. compresión',cmax?`<span class="c">${nm(-cmax.N)} kN</span> (barra ${barName(cmax.b)})`:'—']];
+    for(const n of T.nodes){const r=R.R.get(n.id);if(!r)continue;const p=[];if(n.sup!=='rollH')p.push('Rx = '+nm(r.x));if(n.sup!=='rollV')p.push('Ry = '+nm(r.y));facts.push(['Reacción en '+nodeName(n),`<span class="r">${p.join(' · ')} kN</span>`])}
+    chain='<span class="t">Azul: tracción (T, +)</span> · <span class="c">rojo: compresión (C, −)</span> · gris: barra sin esfuerzo. Reacciones positivas hacia la derecha y hacia arriba.'+(R.deg>0?' Al ser hiperestática, se supone que todas las barras tienen la misma rigidez (mismo material y sección).':'');
+    if(R.loose.length)w='Hay cargas en nudos sin barras ('+R.loose.map(nodeName).join(', ')+'): no se tienen en cuenta.'}
+  return{lbl,big,mini,cls,facts,chain,w}}
+function readBeam(){const R=RB;let lbl='Momento flector máximo',big='—',mini='—',facts=[],chain='',w='',cls='';
+  if(!R.ok){w=R.why==='nosup'?'La viga no tiene apoyos: añade apoyos desde el panel «Añadir a la viga».':'La viga es un mecanismo (inestable): necesita al menos dos apoyos o un empotramiento.';
+    facts=[['Apoyos',String(B.sups.length)]];chain='Una viga se sostiene con un apoyo fijo y uno móvil, o con un empotramiento.'}
+  else{const m=Math.abs(R.Mmax.v)>=Math.abs(R.Mmin.v)?R.Mmax:R.Mmin;big=nm(m.v)+'<small> kN·m</small>';mini=nm(m.v)+' kN·m';cls=m.v<0?'c':'';lbl='Momento flector máximo, en x = '+nm(m.x)+' m';
+    const clsT=R.deg===0?'Isostática':R.deg>0?'Hiperestática de grado '+R.deg:'Isostática para cargas verticales';
+    facts=[['Clasificación',clsT]];
+    for(const s of supsSorted()){const r=R.R.get(s.id);if(!r)continue;facts.push([`Reacción en ${supName(s)} (x = ${nm(s.x)} m)`,`<span class="r">${nm(r.y)} kN${s.type==='fixed'?' · M = '+nm(r.m)+' kN·m':''}</span>`])}
+    facts.push(['Cortante máximo',`${nm(R.Vmax.v)} kN (x = ${nm(R.Vmax.x)} m)`]);
+    if(R.Mmax.v>0&&R.Mmin.v<0)facts.push(['Flector positivo máx.',`${nm(R.Mmax.v)} kN·m (x = ${nm(R.Mmax.x)} m)`],['Flector negativo máx.',`${nm(R.Mmin.v)} kN·m (x = ${nm(R.Mmin.x)} m)`]);
+    let tot=0;for(const l of B.loads){if(l.type==='point')tot+=l.P;else if(l.type==='dist')tot+=(l.q1+l.q2)/2*Math.abs(l.b-l.a)}facts.push(['Carga vertical total',nm(tot)+' kN']);
+    chain='Reacciones positivas hacia arriba; momentos positivos en sentido antihorario (↺). Cortante positivo si lo que hay a la izquierda empuja hacia arriba; flector positivo si la viga se curva hacia arriba (tracciona la cara inferior).'+(R.deg>0?' Al ser hiperestática, se supone una viga de sección y material constantes (EI constante).':'');
+    if(R.deg<0)w='Solo hay apoyos móviles: la viga podría deslizar en horizontal. Con cargas verticales se puede calcular, pero conviene que uno de los apoyos sea fijo.'}
+  return{lbl,big,mini,cls,facts,chain,w}}
+function readout(){const o=mode==='truss'?readTruss():readBeam();$('rdLbl').textContent=o.lbl;$('rdBig').innerHTML=o.big;$('rdBig').className='big '+o.cls;$('rdMini').textContent=o.mini;
+  $('facts').innerHTML=dl(o.facts);$('chain').innerHTML=o.chain;warn(o.w)}
+function table(){const tb=$('tb');let h='',head='';
+  if(mode==='truss'){$('tblTitle').textContent='Barras';head='<tr><th>Barra</th><th>Nudos</th><th>Longitud (m)</th><th>Axil (kN)</th><th>Esfuerzo</th></tr>';
+    for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const N=RT.ok?RT.N.get(b.id):null,on=sel&&sel.t==='bar'&&sel.id===b.id;
+      h+=`<tr data-t="bar" data-id="${b.id}" class="${on?'on':''}"><td>${barName(b)}</td><td>${nodeName(p)}–${nodeName(q)}</td><td class="n">${nm(Math.hypot(q.x-p.x,q.y-p.y))}</td><td class="n">${N==null?'—':nm(N)}</td><td>${N==null?'—':N>0?'<span class="t">Tracción</span>':N<0?'<span class="c">Compresión</span>':'Sin esfuerzo'}</td></tr>`}
+    if(!h)h='<tr><td colspan="5" class="empty">Aún no hay barras.</td></tr>'}
+  else{$('tblTitle').textContent='Esfuerzos en los puntos clave';head='<tr><th>x (m)</th><th>Qué hay</th><th>V izquierda (kN)</th><th>V derecha (kN)</th><th>M (kN·m)</th></tr>';
+    if(RB.ok){const what=x=>{const w=[];for(const s of B.sups)if(Math.abs(s.x-x)<1e-9)w.push(SUPN[s.type]+' '+supName(s));
+        for(const l of B.loads){if(l.type==='point'&&Math.abs(l.x-x)<1e-9)w.push('Carga '+nm(l.P)+' kN');if(l.type==='moment'&&Math.abs(l.x-x)<1e-9)w.push('Momento '+nm(l.M)+' kN·m');
+          if(l.type==='dist'){const a=Math.min(l.a,l.b),b=Math.max(l.a,l.b);if(Math.abs(a-x)<1e-9)w.push('Empieza repartida');if(Math.abs(b-x)<1e-9)w.push('Acaba repartida')}}
+        if(!w.length)w.push(x===0?'Extremo izquierdo':'Extremo derecho');return w.join(', ')};
+      const rows=RB.pts.map(p=>({x:p.x,w:what(p.x),vl:p.x>0?p.vl:null,vr:p.x<B.L?p.vr:null,m:Math.abs(p.ml-p.m)>RB.tol?nm(p.ml)+' / '+nm(p.m):nm(p.m)}));
+      for(const e of[RB.Mmax,RB.Mmin])if(e.v&&!RB.pts.some(p=>Math.abs(p.x-e.x)<1e-6))rows.push({x:e.x,w:'<b>Flector '+(e.v>0?'máximo':'mínimo')+'</b> (V = 0)',vl:0,vr:0,m:'<b>'+nm(e.v)+'</b>'});
+      rows.sort((a,b)=>a.x-b.x);for(const r of rows)h+=`<tr><td class="n">${nm(r.x)}</td><td>${r.w}</td><td class="n">${r.vl==null?'':nm(r.vl)}</td><td class="n">${r.vr==null?'':nm(r.vr)}</td><td class="n">${r.m}</td></tr>`}
+    else h='<tr><td colspan="5" class="empty">La viga no se puede calcular todavía.</td></tr>'}
+  $('th').innerHTML=head;tb.innerHTML=h}
+$('tb').onclick=e=>{const tr=e.target.closest('tr[data-t]');if(!tr)return;sel={t:tr.dataset.t,id:+tr.dataset.id};changed(false)};
+
+// panel de la selección
+function selObj(){if(!sel)return null;const f=(a,id)=>a.find(o=>o.id===id)||null;
+  if(mode==='truss')return sel.t==='node'?f(T.nodes,sel.id):sel.t==='bar'?f(T.bars,sel.id):sel.t==='label'?f(T.labels,sel.id):null;
+  return sel.t==='sup'?f(B.sups,sel.id):sel.t==='load'?f(B.loads,sel.id):sel.t==='label'?f(B.labels,sel.id):null}
+const fld=(lab,f,v,step='any',extra='')=>`<label class="fld"><span>${lab}</span><input type="number" step="${step}" data-f="${f}" value="${+(+v).toFixed(4)}" ${extra}></label>`;
+let selKey='';
+function selPanel(force){const o=selObj();if(sel&&!o)sel=null;const key=mode+(sel?sel.t+sel.id:'');
+  if(!force&&key===selKey){syncSel();return}selKey=key;let t='Selección',h='';
+  const del='<div class="row"><button class="btn del" data-act="del" style="flex:1">Eliminar (Supr)</button></div>';
+  if(!o){h=`<p class="empty">${mode==='truss'?'Toca un nudo o una barra para ver y cambiar sus datos.':'Toca un apoyo o una carga de la viga para cambiar sus datos, o arrástralos a lo largo de la viga.'}</p>`}
+  else if(sel.t==='node'){t='Nudo '+nodeName(o);
+    h=`<div class="grid2">${fld('X (m)','x',o.x,'0.5')}${fld('Y (m)','y',o.y,'0.5')}</div>
+    <div class="row"><label class="fld" style="flex:1"><span>Apoyo</span><select data-f="sup"><option value="">Sin apoyo</option>${Object.entries(TSUPN).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label></div>
+    <div class="grid2">${fld('Carga (kN)','fm',o.F?o.F.m:0,'1','min="0"')}${fld('Dirección (°)','fa',o.F?o.F.a:270,'15')}</div>
+    <div class="row seg" role="group" aria-label="Dirección rápida"><button data-dir="270" title="Hacia abajo">↓</button><button data-dir="180" title="Hacia la izquierda">←</button><button data-dir="0" title="Hacia la derecha">→</button><button data-dir="90" title="Hacia arriba">↑</button></div>
+    <div class="info" id="selInfo"></div>${del}`}
+  else if(sel.t==='bar'){t='Barra '+barName(o);h=`<div class="info" id="selInfo"></div>${del}`}
+  else if(sel.t==='label'){t='Etiqueta';h=`<div class="row"><input type="text" data-f="text" maxlength="80" style="flex:1;width:auto" value="${esc(o.text)}"></div>${del}`}
+  else if(sel.t==='sup'){t=SUPN[o.type]+' '+supName(o);
+    h=`<div class="row seg" role="group" aria-label="Tipo de apoyo"><button data-type="pin">▲ Fijo</button><button data-type="roller">◓ Móvil</button><button data-type="fixed">▮ Empotr.</button></div>
+    <div class="grid2">${fld('Posición x (m)','x',o.x,bSnap())}</div><div class="info" id="selInfo"></div>${del}`}
+  else if(o.type==='point'){t='Carga puntual';h=`<div class="grid2">${fld('Valor (kN, + hacia abajo)','P',o.P,'1')}${fld('Posición x (m)','x',o.x,bSnap())}</div>${del}`}
+  else if(o.type==='dist'){t='Carga repartida';h=`<div class="grid2">${fld('Desde x (m)','a',o.a,bSnap())}${fld('Hasta x (m)','b',o.b,bSnap())}${fld('q al inicio (kN/m)','q1',o.q1,'0.5')}${fld('q al final (kN/m)','q2',o.q2,'0.5')}</div>
+    <div class="row seg" role="group" aria-label="Forma"><button data-shape="u" title="La misma q en toda la carga">Uniforme</button><button data-shape="up" title="De 0 a q">Triangular ◢</button><button data-shape="dn" title="De q a 0">Triangular ◣</button></div>
+    <div class="info" id="selInfo"></div>${del}`}
+  else if(o.type==='moment'){t='Momento aplicado';h=`<div class="grid2">${fld('Valor (kN·m)','Mabs',Math.abs(o.M),'1','min="0"')}${fld('Posición x (m)','x',o.x,bSnap())}</div>
+    <div class="row seg" role="group" aria-label="Sentido"><button data-sense="1">↺ Antihorario</button><button data-sense="-1">↻ Horario</button></div>${del}`}
+  $('selTitle').textContent=t;$('selBody').innerHTML=h;syncSel(true)}
+function syncSel(all){const o=selObj(),body=$('selBody');if(!o)return;
+  for(const el of body.querySelectorAll('[data-f]')){if(!all&&el===document.activeElement)continue;const f=el.dataset.f;let v;
+    if(f==='sup')v=o.sup||'';else if(f==='fm')v=o.F?o.F.m:0;else if(f==='fa')v=o.F?o.F.a:270;else if(f==='Mabs')v=Math.abs(o.M);else v=o[f];
+    el.value=typeof v==='number'?+v.toFixed(4):v}
+  for(const b of body.querySelectorAll('[data-type]'))b.setAttribute('aria-pressed',b.dataset.type===o.type);
+  for(const b of body.querySelectorAll('[data-sense]'))b.setAttribute('aria-pressed',(+b.dataset.sense>0)===(o.M>=0));
+  for(const b of body.querySelectorAll('[data-dir]'))b.setAttribute('aria-pressed',!!(o.F&&o.F.m&&Math.abs(((o.F.a-b.dataset.dir)%360+360)%360)<1e-9));
+  for(const b of body.querySelectorAll('[data-shape]')){const s=b.dataset.shape;b.setAttribute('aria-pressed',s==='u'?o.q1===o.q2:s==='up'?!o.q1&&o.q2>0:!o.q2&&o.q1>0)}
+  const info=$('selInfo');if(!info)return;let h='';
+  if(sel.t==='node'){const r=RT.ok&&RT.R.get(o.id),bars=T.bars.filter(b=>b.a===o.id||b.b===o.id).length;h=`Barras que llegan: <b>${bars}</b>`;
+    if(r){const p=[];if(o.sup!=='rollH')p.push('Rx = '+nm(r.x));if(o.sup!=='rollV')p.push('Ry = '+nm(r.y));h+=`<br>Reacción: <b class="r">${p.join(' · ')} kN</b>`}}
+  else if(sel.t==='bar'){const p=nodeById(o.a),q=nodeById(o.b),N=RT.ok?RT.N.get(o.id):null,L=Math.hypot(q.x-p.x,q.y-p.y),ang=Math.atan2(q.y-p.y,q.x-p.x)/DEG;
+    h=`Une los nudos <b>${nodeName(p)}</b> y <b>${nodeName(q)}</b><br>Longitud: <b>${nm(L)} m</b> · inclinación: <b>${nf(((ang%180)+180)%180,1)}°</b><br>Axil: ${N==null?'<b>—</b>':`<b class="${N>0?'t':N<0?'c':''}">${nm(N)} kN, ${N>0?'tracción':N<0?'compresión':'sin esfuerzo'}</b>`}`}
+  else if(sel.t==='sup'){const r=RB.ok&&RB.R.get(o.id);if(r)h=`Reacción: <b class="r">${nm(r.y)} kN${o.type==='fixed'?' · M = '+nm(r.m)+' kN·m':''}</b>`}
+  else if(sel.t==='load'&&o.type==='dist'){h=`Resultante: <b>${nm((o.q1+o.q2)/2*Math.abs(o.b-o.a))} kN</b>`}
+  info.innerHTML=h}
+let editSnap=false;
+$('selBody').addEventListener('focusin',()=>editSnap=false);
+$('selBody').addEventListener('input',e=>{const el=e.target,f=el.dataset.f,o=selObj();if(!f||!o)return;
+  if(!editSnap){snapshot();editSnap=true}
+  if(f==='text'){o.text=el.value.slice(0,80);dirty=true;return}
+  if(f==='sup'){o.sup=el.value||null;changed(false);return}
+  const v=parseFloat(el.value);if(!isFinite(v))return;
+  if(f==='fm'||f==='fa'){const F=o.F||{m:0,a:270};if(f==='fm')F.m=Math.max(0,Math.min(1e6,v));else F.a=((v%360)+360)%360;o.F=F}
+  else if(mode==='truss'){if(f==='x'||f==='y')o[f]=Math.max(-1e4,Math.min(1e4,v))}
+  else{const L=B.L,cl=x=>Math.max(0,Math.min(L,x));
+    if(f==='x')o.x=cl(v);else if(f==='a')o.a=cl(v);else if(f==='b')o.b=cl(v);else if(f==='Mabs')o.M=(o.M<0?-1:1)*Math.abs(v);else if(['P','q1','q2'].includes(f))o[f]=Math.max(-1e6,Math.min(1e6,v))}
+  changed(false)});
+$('selBody').addEventListener('change',e=>{const o=selObj();if(o&&e.target.dataset.f==='text'&&!o.text.trim()){delSel()}});
+$('selBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const o=selObj();if(!o)return;
+  if(b.dataset.act==='del'){delSel();return}snapshot();
+  if(b.dataset.dir!=null){o.F={m:o.F&&o.F.m?o.F.m:10,a:+b.dataset.dir}}
+  else if(b.dataset.type)o.type=b.dataset.type;
+  else if(b.dataset.sense)o.M=Math.abs(o.M)*+b.dataset.sense;
+  else if(b.dataset.shape){const q=Math.max(Math.abs(o.q1),Math.abs(o.q2))||5;if(b.dataset.shape==='u'){o.q1=o.q2=q}else if(b.dataset.shape==='up'){o.q1=0;o.q2=q}else{o.q1=q;o.q2=0}}
+  changed(true)});
+function delSel(){const o=selObj();if(!o)return;snapshot();
+  if(mode==='truss'){if(sel.t==='node'){T.nodes=T.nodes.filter(n=>n!==o);T.bars=T.bars.filter(b=>b.a!==o.id&&b.b!==o.id)}else if(sel.t==='bar')T.bars=T.bars.filter(b=>b!==o);else T.labels=T.labels.filter(l=>l!==o)}
+  else{if(sel.t==='sup')B.sups=B.sups.filter(s=>s!==o);else if(sel.t==='load')B.loads=B.loads.filter(l=>l!==o);else B.labels=B.labels.filter(l=>l!==o)}
+  sel=null;changed()}
+
+/* ---------- añadir a la viga ---------- */
+$('addBtns').onclick=e=>{const b=e.target.closest('[data-add]');if(!b)return;snapshot();const k=b.dataset.add,L=B.L,id=B.nid++;let o;
+  const freeAt=x=>!B.sups.some(s=>Math.abs(s.x-x)<1e-9);
+  if(k==='pin'||k==='roller'||k==='fixed'){const x=k==='roller'?(freeAt(L)?L:L/2):(freeAt(0)?0:freeAt(L)?L:L/2);o={id,type:k,x};B.sups.push(o);sel={t:'sup',id}}
+  else{if(k==='point')o={id,type:'point',x:L/2,P:10};else if(k==='dist')o={id,type:'dist',a:0,b:L,q1:5,q2:5};else o={id,type:'moment',x:L/2,M:10};B.loads.push(o);sel={t:'load',id}}
+  changed()};
+$('bL').addEventListener('change',()=>{let v=parseFloat($('bL').value);if(!isFinite(v)||v<0.5)v=0.5;if(v>100)v=100;if(v===B.L){$('bL').value=v;return}snapshot();const old=B.L;
+  const mv=x=>Math.abs(x-old)<1e-9?v:Math.min(x,v);for(const s of B.sups)s.x=mv(s.x);for(const l of B.loads){if(l.type==='dist'){l.a=mv(l.a);l.b=mv(l.b)}else l.x=mv(l.x)}
+  for(const l of B.labels)l.x=Math.min(l.x,v);B.L=v;changed()});
+
+/* ---------- cambios ---------- */
+function changed(rebuild=true){RT=solveTruss();RB=solveBeam();readout();table();selPanel(rebuild);if(document.activeElement!==$('bL'))$('bL').value=B.L;dirty=true}
+
+/* ---------- módulo y herramientas ---------- */
+const HINT={move:'Arrastra los nudos para moverlos (se ajustan a la cuadrícula de 0,5 m; con Mayús, libres). Toca un nudo o una barra para ver sus datos. Arrastra el fondo para desplazarte y usa la rueda para acercar.',
+  bar:'Arrastra de un punto a otro, o toca dos puntos, para crear una barra. Si el punto no es un nudo, se crea uno nuevo. Esc para cancelar.',
+  sup:'Toca un nudo para ponerle apoyo; cada toque lo cambia: articulado fijo → deslizante sobre el suelo → deslizante sobre una pared → sin apoyo.',
+  load:'Toca un nudo para ponerle una carga de 10 kN hacia abajo. Su valor y su dirección se cambian en el panel. Arrastra desde un nudo para dibujar la carga con su dirección.',
+  label:'Toca cualquier punto para colocar una etiqueta y escribe su texto (Intro para terminar, Esc para cancelar). Después puedes arrastrarla, editarla con doble clic o borrarla con Supr.',
+  beam:'Arrastra los apoyos y las cargas a lo largo de la viga; tócalos para cambiar sus valores en el panel. Las cargas repartidas se alargan arrastrando sus extremos. Añade elementos desde «Añadir a la viga».'};
+function setTool(t){if(mode==='beam'&&t!=='label')t='move';if(tool===t&&t!=='move')t='move';tool=t;pend=null;pv=null;
+  for(const b of document.querySelectorAll('[data-tool]'))b.setAttribute('aria-pressed',b.dataset.tool===t);
+  st.className='stage t-'+t;$('hint').textContent=t==='label'?HINT.label:mode==='beam'?HINT.beam:HINT[t];dirty=true}
+for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>setTool(b.dataset.tool);
+function setMode(m,quiet){if(editing)closeEditor(false);mode=m;document.body.classList.toggle('beam',m==='beam');$('mTruss').setAttribute('aria-pressed',m==='truss');$('mBeam').setAttribute('aria-pressed',m==='beam');
+  $('beamCard').hidden=m!=='beam';requestAnimationFrame(()=>{if(m==='truss')fit()});sel=null;warnHide='';fillExamples();setTool('move');if(!quiet)changed();try{const u=new URL(location.href);if(u.searchParams.has('modo')||m==='beam'){u.searchParams.set('modo',m==='beam'?'vigas':'estructuras');history.replaceState(null,'',u)}}catch(e){}}
+$('mTruss').onclick=()=>mode!=='truss'&&setMode('truss');$('mBeam').onclick=()=>mode!=='beam'&&setMode('beam');
+$('valBtn').onclick=()=>{showVals=!showVals;$('valBtn').setAttribute('aria-pressed',showVals);dirty=true};
+$('zoomIn').onclick=()=>zoomAt(1.25,cw/2,ch/2);$('zoomOut').onclick=()=>zoomAt(0.8,cw/2,ch/2);$('fit').onclick=fit;
+$('ex').onchange=e=>{example(e.target.value);e.target.value=''};
+$('undo').onclick=undo;
+$('clear').onclick=()=>{snapshot();if(mode==='truss')T=blankT();else{const L=B.L;B=blankB();B.L=L}sel=null;changed();toast('Lienzo vacío (Deshacer lo recupera).')};
+
+/* ---------- ratón y pantalla táctil ---------- */
+const snapPt=(w,free)=>{const n=hitNode(toS(w).x,toS(w).y);if(n)return{x:n.x,y:n.y,id:n.id};return free?{x:w.x,y:w.y}:{x:Math.round(w.x/SNAP)*SNAP,y:Math.round(w.y/SNAP)*SNAP}};
+function hitNode(sx,sy){let best=null,bd=14;for(const n of T.nodes){const p=toS(n),d=Math.hypot(p.x-sx,p.y-sy);if(d<bd){bd=d;best=n}}return best}
+function segD(px,py,a,b){const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;let t=l?((px-a.x)*dx+(py-a.y)*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(px-a.x-t*dx,py-a.y-t*dy)}
+function hitBar(sx,sy){let best=null,bd=9;for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const d=segD(sx,sy,toS(p),toS(q));if(d<bd){bd=d;best=b}}return best}
+function hitLabel(sx,sy){ctx.font='600 15px Barlow,system-ui,sans-serif';const L=curLabels();for(let i=L.length-1;i>=0;i--){const l=L[i],p=labPos(l),w=ctx.measureText(l.text).width+14;if(Math.abs(sx-p.x)<=w/2&&Math.abs(sy-p.y)<=14)return l}return null}
+function hitBeam(sx,sy){const g=bg(),top=g.yb-7;
+  for(const l of[...B.loads].reverse()){if(l.type==='point'){const X=g.sx(l.x);if(Math.abs(sx-X)<12&&sy>top-92&&sy<top+4)return{o:l,t:'load'}}
+    else if(l.type==='moment'){const X=g.sx(l.x);if(Math.hypot(sx-X,sy-g.yb)<30)return{o:l,t:'load'}}}
+  for(const s of B.sups){const X=g.sx(s.x);if(Math.abs(sx-X)<20&&sy>g.yb-30&&sy<g.yb+42)return{o:s,t:'sup'}}
+  let qm=0;for(const l of B.loads)if(l.type==='dist')qm=Math.max(qm,Math.abs(l.q1),Math.abs(l.q2));
+  for(const l of[...B.loads].reverse()){if(l.type!=='dist')continue;const A=g.sx(Math.min(l.a,l.b)),Bx=g.sx(Math.max(l.a,l.b));
+    if(sx>A-8&&sx<Bx+8&&sy>top-64&&sy<top+2){const end=Math.abs(sx-g.sx(l.a))<10?'a':Math.abs(sx-g.sx(l.b))<10?'b':null;return{o:l,t:'load',end}}}
+  return null}
+let drag=null;
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+cv.addEventListener('pointerdown',e=>{if(e.button>1)return;if(editing)closeEditor(true);const p=pos(e);cv.setPointerCapture(e.pointerId);
+  if(e.button===1){drag={k:'pan',sx:p.x,sy:p.y,vx:view.x,vy:view.y};return}
+  if(tool==='label'){e.preventDefault();const l=hitLabel(p.x,p.y);if(l){sel={t:'label',id:l.id};openEditor(l)}else openEditor(null,p);setTool('move');return}
+  if(mode==='beam'){const lb=hitLabel(p.x,p.y);if(lb){sel={t:'label',id:lb.id};drag={k:'blab',o:lb,sx:p.x,sy:p.y,ox:lb.x,oy:lb.y,moved:false};changed(false);return}
+    const h=hitBeam(p.x,p.y);if(h){sel={t:h.t,id:h.o.id};const g=bg();drag={k:'bitem',o:h.o,end:h.end,sx:p.x,x0:g.toX(p.x),orig:JSON.parse(JSON.stringify(h.o)),moved:false};changed(false)}
+    else{if(sel){sel=null;changed(false)}}return}
+  const w=toW(p.x,p.y),n=hitNode(p.x,p.y);
+  if(tool==='bar'){const a=snapPt(w,e.shiftKey);if(!pend){pv={a,b:a};drag={k:'bar',sx:p.x,sy:p.y}}else{drag={k:'bar2',sx:p.x,sy:p.y}}dirty=true;return}
+  if(tool==='sup'){if(!n){toast('Toca un nudo para ponerle apoyo.');return}snapshot();const order=[null,'pin','rollH','rollV'];n.sup=order[(order.indexOf(n.sup||null)+1)%4];sel={t:'node',id:n.id};changed();
+    toast(n.sup?'Nudo '+nodeName(n)+': '+TSUPN[n.sup].toLowerCase()+'.':'Nudo '+nodeName(n)+' sin apoyo.');return}
+  if(tool==='load'){if(!n){toast('Toca un nudo para ponerle una carga.');return}snapshot();if(!n.F||!n.F.m)n.F={m:10,a:270};sel={t:'node',id:n.id};drag={k:'force',n,sx:p.x,sy:p.y,moved:false};changed();return}
+  const lb=hitLabel(p.x,p.y);
+  if(lb){sel={t:'label',id:lb.id};drag={k:'lab',o:lb,w0:w,ox:lb.x,oy:lb.y,moved:false};changed(false);return}
+  if(n){sel={t:'node',id:n.id};drag={k:'node',n,w0:w,ox:n.x,oy:n.y,moved:false};changed(false);return}
+  const b=hitBar(p.x,p.y);
+  if(b){const P=nodeById(b.a),Q=nodeById(b.b);sel={t:'bar',id:b.id};drag={k:'barmv',P,Q,w0:w,o:[P.x,P.y,Q.x,Q.y],moved:false};changed(false);return}
+  drag={k:'pan',sx:p.x,sy:p.y,vx:view.x,vy:view.y,click:true}});
+cv.addEventListener('pointermove',e=>{const p=pos(e);if(mode==='truss'){hover=toW(p.x,p.y);if(pend||pv)dirty=true}
+  if(!drag)return;const d=drag;
+  if(d.k==='pan'){if(Math.hypot(p.x-d.sx,p.y-d.sy)>3)d.click=false;view.x=d.vx+p.x-d.sx;view.y=d.vy+p.y-d.sy;cv.classList.add('dragging');dirty=true;return}
+  if(d.k==='bar'){pv.b=snapPt(toW(p.x,p.y),e.shiftKey);dirty=true;return}
+  if(d.k==='force'){const dx=p.x-d.sx,dy=p.y-d.sy;if(Math.hypot(dx,dy)<14)return;d.moved=true;const a=Math.atan2(-dy,dx)/DEG;// la fuerza apunta en el sentido en que se arrastra
+    let ang=Math.round(((a%360)+360)%360/15)*15%360;d.n.F={m:d.n.F.m,a:ang};changed(false);return}
+  if(d.k==='bitem'||d.k==='blab'){if(!d.moved&&Math.abs(p.x-d.sx)<3&&(d.k==='bitem'||Math.abs(p.y-d.sy)<3))return;if(!d.moved){snapshot();d.moved=true}cv.classList.add('dragging');
+    const g=bg();if(d.k==='blab'){d.o.x=Math.max(0,Math.min(B.L,d.ox+(p.x-d.sx)/g.w*B.L));d.o.y=Math.max(0.03,Math.min(0.97,d.oy+(p.y-d.sy)/ch));dirty=true;return}
+    const s=bSnap(),dx=g.toX(p.x)-d.x0,cl=x=>Math.max(0,Math.min(B.L,Math.round(x/s)*s)),o=d.o,or=d.orig;
+    if(o.type==='dist'){if(d.end)o[d.end]=cl(or[d.end]+dx);else{const len=or.b-or.a;let a=cl(or.a+dx);if(Math.min(a,a+len)<0)a=0;if(Math.max(a,a+len)>B.L)a=B.L-len;o.a=a;o.b=a+len}}
+    else o.x=cl(or.x+dx);changed(false);return}
+  const w=toW(p.x,p.y);
+  if(!d.moved&&Math.hypot(w.x-d.w0.x,w.y-d.w0.y)*view.s<3)return;if(!d.moved){snapshot();d.moved=true}cv.classList.add('dragging');
+  const dx=w.x-d.w0.x,dy=w.y-d.w0.y,sn=v=>e.shiftKey?v:Math.round(v/SNAP)*SNAP;
+  if(d.k==='node'){d.n.x=sn(d.ox+dx);d.n.y=sn(d.oy+dy);changed(false)}
+  else if(d.k==='barmv'){const ddx=sn(d.o[0]+dx)-d.o[0],ddy=sn(d.o[1]+dy)-d.o[1];d.P.x=d.o[0]+ddx;d.P.y=d.o[1]+ddy;d.Q.x=d.o[2]+ddx;d.Q.y=d.o[3]+ddy;changed(false)}
+  else if(d.k==='lab'){d.o.x=d.ox+dx;d.o.y=d.oy+dy;dirty=true}});
+function addBar(a,b){if(Math.hypot(a.x-b.x,a.y-b.y)<1e-9)return false;const node=pt=>{if(pt.id&&nodeById(pt.id))return nodeById(pt.id);let n=T.nodes.find(n=>Math.hypot(n.x-pt.x,n.y-pt.y)<1e-9);
+    if(!n){n={id:T.nid++,x:pt.x,y:pt.y,sup:null,F:null};T.nodes.push(n);
+      // si el nudo nuevo cae sobre una barra, la barra se parte en dos y queda unida a él
+      for(const r of[...T.bars]){const p=nodeById(r.a),q=nodeById(r.b);if(!p||!q)continue;const dx=q.x-p.x,dy=q.y-p.y,l2=dx*dx+dy*dy,t=((n.x-p.x)*dx+(n.y-p.y)*dy)/l2;
+        if(t>1e-6&&t<1-1e-6&&Math.abs((n.x-p.x)*dy-(n.y-p.y)*dx)/Math.sqrt(l2)<1e-6){T.bars.splice(T.bars.indexOf(r),1,{id:r.id,a:r.a,b:n.id},{id:T.bid++,a:n.id,b:r.b});break}}}return n};
+  const na=node(a),nb=node(b);if(T.bars.some(r=>(r.a===na.id&&r.b===nb.id)||(r.a===nb.id&&r.b===na.id))){toast('Esa barra ya existe.');return false}
+  T.bars.push({id:T.bid++,a:na.id,b:nb.id});sel={t:'bar',id:T.bars[T.bars.length-1].id};return true}
+function endDrag(e){const d=drag;drag=null;cv.classList.remove('dragging');if(!d)return;const p=pos(e);
+  if(d.k==='bar'){const moved=Math.hypot(p.x-d.sx,p.y-d.sy)>6&&Math.hypot(pv.a.x-pv.b.x,pv.a.y-pv.b.y)>1e-9;
+    if(moved){snapshot();if(addBar(pv.a,pv.b))changed();else undoStack.pop()}else{pend=pv.a}pv=null;dirty=true;return}
+  if(d.k==='bar2'){const b=snapPt(toW(p.x,p.y),e.shiftKey);if(Math.hypot(b.x-pend.x,b.y-pend.y)<1e-9){pend=null;dirty=true;return}snapshot();if(addBar(pend,b)){changed();const nb=T.nodes.find(n=>Math.hypot(n.x-b.x,n.y-b.y)<1e-9);pend=nb?{x:nb.x,y:nb.y,id:nb.id}:null}else undoStack.pop();dirty=true;return}
+  if(d.k==='pan'&&d.click&&sel){sel=null;changed(false)}
+  if(d.k==='bitem'||d.k==='node'||d.k==='barmv'||d.k==='force')changed(false)}
+cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
+cv.addEventListener('pointerleave',()=>{hover=null;if(pend)dirty=true});
+cv.addEventListener('dblclick',e=>{const p=pos(e),l=hitLabel(p.x,p.y);if(l){sel={t:'label',id:l.id};openEditor(l)}});
+cv.addEventListener('wheel',e=>{if(mode!=='truss')return;e.preventDefault();const p=pos(e);zoomAt(Math.exp(-e.deltaY*0.0015),p.x,p.y)},{passive:false});
+addEventListener('keydown',e=>{const tg=e.target;if(tg.tagName==='INPUT'||tg.tagName==='SELECT'||tg.tagName==='TEXTAREA')return;
+  if((e.ctrlKey||e.metaKey)&&!e.altKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undo()}else if(k==='s'&&!$('fileRow').hidden){e.preventDefault();saveFile()}return}
+  if(e.altKey)return;const k=e.key.toLowerCase();
+  if(e.key==='Delete'||e.key==='Backspace'){if(sel){e.preventDefault();delSel()}return}
+  if(e.key==='Escape'){if(pend||pv){pend=pv=null;dirty=true}else setTool('move');return}
+  const map={m:'move',b:'bar',a:'sup',f:'load',t:'label'};if(map[k]){setTool(map[k]);return}
+  if(k==='v'){$('valBtn').click()}});
+
+/* ---------- etiquetas y palabra clave ---------- */
+let editing=null;
+function openEditor(l,p){const ed=$('labEd');editing=l?{id:l.id}:{id:null,p};const q=l?labPos(l):p;ed.style.left=q.x+'px';ed.style.top=q.y+'px';ed.value=l?l.text:'';ed.style.display='block';ed.style.width=Math.max(140,(ed.value.length+2)*9)+'px';setTimeout(()=>ed.focus(),0);dirty=true}
+async function closeEditor(save){const ed=$('labEd');if(!editing)return;const e=editing;editing=null;ed.style.display='none';const v=ed.value.trim().slice(0,80);dirty=true;if(!save)return;
+  if(v&&await isKey(v)){if(e.id!=null){const L=curLabels(),i=L.findIndex(l=>l.id===e.id);if(i>=0)L.splice(i,1);sel=null;changed()}unlockSave();return}
+  const L=curLabels();
+  if(e.id!=null){const l=L.find(l=>l.id===e.id);if(!l)return;snapshot();if(!v){L.splice(L.indexOf(l),1);sel=null}else l.text=v;changed();return}
+  if(!v)return;snapshot();const o=mode==='truss'?{id:T.lid++,text:v,...toW(e.p.x,e.p.y)}:{id:B.lid++,text:v,x:Math.max(0,Math.min(B.L,bg().toX(e.p.x))),y:e.p.y/ch};L.push(o);sel={t:'label',id:o.id};changed()}
+$('labEd').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();closeEditor(true)}else if(e.key==='Escape'){e.preventDefault();closeEditor(false)}e.stopPropagation()});
+$('labEd').addEventListener('input',e=>{e.target.style.width=Math.max(140,(e.target.value.length+2)*9)+'px'});
+$('labEd').addEventListener('blur',()=>closeEditor(true));
+/* ---------- ficheros .json: abrir y guardar (desbloqueado con una etiqueta clave) ---------- */
+// Solo se guarda la huella SHA-256 de la palabra clave, nunca la palabra en claro (las mismas que en Engranajes y Polipastos).
+const KEY_H='b1c8b35ca1049d53a7e173b8cc96904a6b38d32962ee8235011ec896bf03269c';
+// Palabra «provisional» (Marc la cambia de vez en cuando): SHA-256 de la palabra en minúsculas, sin espacios alrededor.
+const KEY_TMP_H='4a85d7e0c48c18a03058f1d019ceaa943337debe38865f78b615bc3669f7ca64';
+async function isKey(t){try{t=(t||'').trim().replace(/^\*/,'').trim().toLowerCase();if(!t||t.length>40||!(window.crypto&&crypto.subtle))return false;
+  const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));const h=[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');return h===KEY_H||h===KEY_TMP_H}catch(e){return false}}
+function unlockSave(){$('fileRow').hidden=false;toast('Abrir y guardar ficheros activado: botones «📂 Abrir…» y «💾 Guardar…» del panel (o Ctrl+S). Se ocultarán al recargar la página.')}
+function designJSON(){return JSON.stringify({app:'estructuras',version:1,saved:new Date().toISOString(),mode,truss:T,beam:B},null,1)}
+async function saveFile(){if($('fileRow').hidden)return;const txt=designJSON(),d=new Date(),p=n=>String(n).padStart(2,'0');
+  const name=`estructuras-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+  if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:name,types:[{description:'Diseño de estructuras',accept:{'application/json':['.json']}}]});
+    const w=await h.createWritable();await w.write(txt);await w.close();toast('Diseño guardado en «'+h.name+'».');return}catch(e){if(e&&e.name==='AbortError')return}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Diseño descargado como «'+name+'».')}
+// Comprueba el fichero campo a campo; lanza un Error con un mensaje para el usuario si algo no cuadra.
+function parseDesign(txt){let o;try{o=JSON.parse(txt)}catch(e){throw Error('El fichero no es un JSON válido.')}
+  const no=m=>{throw Error('El fichero no es un diseño de Estructuras válido ('+m+').')},num=v=>typeof v==='number'&&isFinite(v)&&Math.abs(v)<1e7,arr=(v,m)=>v==null?[]:Array.isArray(v)&&v.length<=2000?v:no(m),
+    id=(v,i)=>Number.isInteger(v)&&v>0?v:i+1,txt80=v=>typeof v==='string'?v.slice(0,80):'';
+  if(!o||typeof o!=='object'||Array.isArray(o))no('no contiene un diseño');if(o.app!=null&&o.app!=='estructuras')no('es de otra aplicación');
+  if(o.truss==null&&o.beam==null)no('no hay ni estructura ni viga');
+  const t=blankT(),tr=o.truss||{};
+  t.nodes=arr(tr.nodes,'lista de nudos incorrecta').map((n,i)=>{if(!n||!num(n.x)||!num(n.y))no('nudo incorrecto');const F=n.F&&num(n.F.m)&&num(n.F.a)?{m:Math.abs(n.F.m),a:((n.F.a%360)+360)%360}:null;
+    return{id:id(n.id,i),x:n.x,y:n.y,sup:['pin','rollH','rollV'].includes(n.sup)?n.sup:null,F}});
+  const ids=new Set(t.nodes.map(n=>n.id));if(ids.size!==t.nodes.length)no('nudos repetidos');
+  t.bars=arr(tr.bars,'lista de barras incorrecta').map((b,i)=>{if(!b||!ids.has(b.a)||!ids.has(b.b)||b.a===b.b)no('una barra une nudos que no existen');return{id:id(b.id,i),a:b.a,b:b.b}});
+  t.labels=arr(tr.labels,'etiquetas incorrectas').filter(l=>l&&num(l.x)&&num(l.y)&&txt80(l.text).trim()).map((l,i)=>({id:id(l.id,i),text:txt80(l.text),x:l.x,y:l.y}));
+  const mx=a=>a.reduce((m,x)=>Math.max(m,x.id),0)+1;t.nid=mx(t.nodes);t.bid=mx(t.bars);t.lid=mx(t.labels);
+  const b=blankB(),be=o.beam||{};if(be.L!=null){if(!num(be.L)||be.L<0.5||be.L>100)no('longitud de la viga incorrecta');b.L=be.L}
+  const cl=x=>Math.max(0,Math.min(b.L,x));
+  b.sups=arr(be.sups,'apoyos incorrectos').map((s,i)=>{if(!s||!['pin','roller','fixed'].includes(s.type)||!num(s.x))no('apoyo incorrecto');return{id:id(s.id,i),type:s.type,x:cl(s.x)}});
+  b.loads=arr(be.loads,'cargas incorrectas').map((l,i)=>{const k=id(l&&l.id,i+1000);if(!l)no('carga incorrecta');
+    if(l.type==='point'&&num(l.x)&&num(l.P))return{id:k,type:'point',x:cl(l.x),P:l.P};if(l.type==='moment'&&num(l.x)&&num(l.M))return{id:k,type:'moment',x:cl(l.x),M:l.M};
+    if(l.type==='dist'&&num(l.a)&&num(l.b)&&num(l.q1)&&num(l.q2))return{id:k,type:'dist',a:cl(l.a),b:cl(l.b),q1:l.q1,q2:l.q2};no('carga incorrecta')});
+  const bid=new Set([...b.sups,...b.loads].map(x=>x.id));if(bid.size!==b.sups.length+b.loads.length)no('apoyos o cargas repetidos');
+  b.labels=arr(be.labels,'etiquetas incorrectas').filter(l=>l&&num(l.x)&&num(l.y)&&txt80(l.text).trim()).map((l,i)=>({id:id(l.id,i),text:txt80(l.text),x:cl(l.x),y:Math.max(0,Math.min(1,l.y))}));
+  b.nid=Math.max(mx(b.sups),mx(b.loads));b.lid=mx(b.labels);
+  const m=o.mode==='beam'?'beam':o.mode==='truss'?'truss':(o.truss&&t.nodes.length)?'truss':'beam';
+  return{T:t,B:b,mode:m,hasT:o.truss!=null,hasB:o.beam!=null}}
+function loadDesign(txt,name){let d;try{d=parseDesign(txt)}catch(e){toast(e.message+' No se ha cambiado nada.');return false}
+  if(editing)closeEditor(false);snapshot();if(d.hasT)T=d.T;if(d.hasB)B=d.B;setMode(d.mode,true);sel=null;changed();fit();toast('Diseño «'+(name||'fichero')+'» abierto.');return true}
+function openFile(f){if(!f||$('fileRow').hidden)return;if(f.size>5e6){toast('El fichero es demasiado grande para ser un diseño.');return}
+  const rd=new FileReader();rd.onload=()=>loadDesign(String(rd.result),f.name);rd.onerror=()=>toast('No se ha podido leer el fichero.');rd.readAsText(f)}
+$('openBtn').onclick=()=>$('openFile').click();
+$('openFile').onchange=e=>{openFile(e.target.files[0]);e.target.value=''};
+$('saveBtn').onclick=saveFile;
+st.addEventListener('dragover',e=>{if(!$('fileRow').hidden&&[...e.dataTransfer.types].includes('Files'))e.preventDefault()});
+st.addEventListener('drop',e=>{const f=e.dataTransfer.files&&e.dataTransfer.files[0];if(f){e.preventDefault();openFile(f)}});
+
+/* ---------- arranque ---------- */
+const ro=new ResizeObserver(()=>{const r=st.getBoundingClientRect(),first=!cw;cw=r.width;ch=r.height;dpr=window.devicePixelRatio||1;cv.width=Math.round(cw*dpr);cv.height=Math.round(ch*dpr);if(first)fit();dirty=true});
+ro.observe(st);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>dirty=true);
+// Al abrir: la estructura de ejemplo más sencilla y una viga biapoyada. Con ?modo=vigas se abre el módulo de vigas.
+// Con ?ejercicio=nombre (o ?f=nombre, o simplemente ?nombre) se abre ejercicios/nombre.json.
+// La dirección corta …/estructuras/nombre llega desde 404.html como ?r=nombre y se vuelve a mostrar corta.
+T=EXT.tri[1]();B=EXB.bp[1]();
+{const q=new URLSearchParams(location.search).get('modo');setMode(q&&/^vig/i.test(q)?'beam':'truss',true);changed()}
+function exerciseName(){const q=new URLSearchParams(location.search);let n=q.get('ejercicio')||q.get('f')||q.get('r');
+  if(!n)for(const[k,v]of q)if(!v){n=k;break}
+  if(!n)return null;n=n.trim().replace(/\.json$/i,'');return /^[\w\-. ]+$/.test(n)&&!n.includes('..')?n:''}
+async function loadExercise(){const n=exerciseName();if(n==null)return;
+  if(!n){toast('El nombre del ejercicio de la dirección no es válido.');return}
+  try{const r=await fetch('ejercicios/'+encodeURIComponent(n)+'.json',{cache:'no-cache'});
+    if(!r.ok)throw Error(r.status);if(loadDesign(await r.text(),n+'.json')){undoStack=[];document.title=n+' · '+document.title}
+    if(new URLSearchParams(location.search).get('r')){try{history.replaceState(null,'',location.pathname.replace(/[^/]*$/,'')+encodeURIComponent(n)+location.hash)}catch(e){}}}
+  catch(e){toast('No se ha encontrado el ejercicio «'+n+'» en la carpeta ejercicios.')}}
+loadExercise();
+function frame(){if(dirty&&cw){dirty=false;draw()}requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+// para las pruebas automáticas
+window.__est={toS,bg,solveTruss:()=>RT,solveBeam:()=>RB,get T(){return T},get B(){return B},set T(v){T=v;changed()},set B(v){B=v;changed()},setMode,example,Vx,Mx};
+}
+</script>
+</body>
+</html>

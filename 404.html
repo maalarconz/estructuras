@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Estructuras y vigas</title>
+<script>
+// GitHub Pages sirve esta página para cualquier dirección que no existe.
+// …/estructuras/cercha se convierte en …/estructuras/?r=cercha, que abre ejercicios/cercha.json.
+(function(){
+  var p=location.pathname, m=p.match(/^(.*\/)([^\/]+?)(?:\.json)?\/?$/);
+  if(m && !/[?&]r=/.test(location.search) && /^[\w\-. ]+$/.test(decodeURIComponent(m[2])) && m[2].indexOf('..')<0){
+    location.replace(m[1]+'?r='+m[2]+location.hash);
+  }
+})();
+</script>
+</head>
+<body style="font-family:sans-serif;padding:2em">
+<p>No se ha encontrado esta página. <a href="/estructuras/">Ir al programa de estructuras</a></p>
+</body>
+</html>
