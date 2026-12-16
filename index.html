@@ -258,6 +258,59 @@ function strength(R){R.S=new Map();R.lam=null;R.worst=null;if(!R.ok)return;const
   R.lam=um>0?1/um:null}
 const FAILN={t:'se rompe (tracción)',c:'se aplasta (compresión)',b:'pandea (se dobla)'};
 
+/* ---------- mecanismos: cómo se mueve una estructura inestable ---------- */
+// Se busca el modo de mecanismo (deformación sin alargar barras) en la dirección en que empujan las cargas (iteración inversa
+// partiendo del vector de cargas) y se sigue paso a paso, corrigiendo las longitudes, hasta que se bloquea, llega al suelo o se para.
+// Si las cargas no lo mueven, se balancea a un lado y a otro para enseñar cómo podría moverse.
+let anim=null;// {path:[Map id→{x,y}], kind:'fall'|'sway', t0, T, end}
+function mechPath(){
+  const bars=T.bars.filter(b=>nodeById(b.a)&&nodeById(b.b)&&b.a!==b.b),used=new Set();bars.forEach(b=>{used.add(b.a);used.add(b.b)});
+  const N=T.nodes.filter(n=>used.has(n.id));if(!N.length)return null;const idx=new Map(N.map((n,i)=>[n.id,i])),nd=2*N.length;
+  const X=N.map(n=>({x:n.x,y:n.y})),L0=bars.map(b=>{const p=nodeById(b.a),q=nodeById(b.b);return Math.hypot(q.x-p.x,q.y-p.y)});
+  const fixed=new Array(nd).fill(false);for(const n of N){const i=2*idx.get(n.id);if(n.sup==='pin')fixed[i]=fixed[i+1]=true;else if(n.sup==='rollH')fixed[i+1]=true;else if(n.sup==='rollV')fixed[i]=true}
+  const free=[];for(let i=0;i<nd;i++)if(!fixed[i])free.push(i);if(!free.length)return null;
+  const F=new Array(nd).fill(0);for(const n of N){const f=fxy(n),i=2*idx.get(n.id);F[i]=f.x;F[i+1]=f.y}
+  const Ff=free.map(i=>F[i]),Fn=Math.hypot(...Ff);
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const p of X){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y)}
+  const size=Math.max(x1-x0,y1-y0,1),ds=size/70,sup=N.filter(n=>n.sup),ground=sup.length?Math.min(...sup.map(n=>n.y)):y0;
+  // modo de mecanismo en la geometría actual, a partir del vector v0 (solo grados de libertad libres)
+  const mode=v0=>{const K=zeros(nd);bars.forEach((b,k)=>{const p=X[idx.get(b.a)],q=X[idx.get(b.b)],L=Math.hypot(q.x-p.x,q.y-p.y)||1e-9,c=(q.x-p.x)/L,s=(q.y-p.y)/L,m=[[c*c,c*s],[c*s,s*s]],ia=2*idx.get(b.a),ib=2*idx.get(b.b);
+      for(let i=0;i<2;i++)for(let j=0;j<2;j++){const v=m[i][j]/L0[k];K[ia+i][ia+j]+=v;K[ib+i][ib+j]+=v;K[ia+i][ib+j]-=v;K[ib+i][ia+j]-=v}});
+    const Kf=free.map(i=>free.map(j=>K[i][j]));let mx=0;for(let i=0;i<free.length;i++)mx=Math.max(mx,Kf[i][i]);mx=mx||1;const dl=mx*1e-7;
+    let v=v0.slice(),nv=Math.hypot(...v);if(nv<1e-12)return null;v=v.map(a=>a/nv);
+    for(let it=0;it<5;it++){const A=Kf.map((r,i)=>r.map((a,j)=>a+(i===j?dl:0))),y=gauss(A,v.slice());if(!y)return null;const ny=Math.hypot(...y);v=y.map(a=>a/ny)}
+    let q=0;for(let i=0;i<free.length;i++){let s=0;for(let j=0;j<free.length;j++)s+=Kf[i][j]*v[j];q+=v[i]*s}
+    return q/mx<1e-6?v:null};
+  // corrige las posiciones para que ninguna barra cambie de longitud (y nada atraviese el suelo)
+  const fx=i=>!fixed[2*i],fy=i=>!fixed[2*i+1];
+  const project=()=>{for(let it=0;it<30;it++){bars.forEach((b,k)=>{const a=idx.get(b.a),c=idx.get(b.b),p=X[a],q=X[c],dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy)||1e-9,e=(d-L0[k])/d;
+      for(const[ax,fa,fc]of[['x',fx(a),fx(c)],['y',fy(a),fy(c)]]){const dd=(ax==='x'?dx:dy)*e;if(fa&&fc){p[ax]+=dd/2;q[ax]-=dd/2}else if(fa)p[ax]+=dd;else if(fc)q[ax]-=dd}});
+    X.forEach((p,i)=>{if(fy(i)&&p.y<ground)p.y=ground})}};
+  const snap=()=>new Map(N.map((n,i)=>[n.id,{x:X[i].x,y:X[i].y}]));
+  let kind='sway',prev=null,v=Fn>1e-9?mode(Ff):null;
+  if(v){let pr=0;for(let i=0;i<free.length;i++)pr+=v[i]*Ff[i];if(Math.abs(pr)/Fn>1e-3)kind='fall'}
+  if(kind==='sway'){v=null;const seeds=[free.map((_,i)=>Math.sin(i*1.7+0.3)),free.map((_,i)=>i%2?1:0.2)];for(const s0 of seeds){v=mode(s0);if(v)break}if(!v)return null}
+  const path=[snap()];let stall=0;
+  for(let step=0;step<220;step++){let m;
+    if(kind==='fall'){m=mode(prev?Ff.map((f,i)=>f/Fn+0.05*prev[i]):Ff);if(!m)break;let pr=0;for(let i=0;i<free.length;i++)pr+=m[i]*Ff[i];if(Math.abs(pr)/Fn<1e-3)break;if(pr<0)m=m.map(a=>-a)}
+    else{m=mode(prev||v);if(!m)break;if(prev){let d=0;for(let i=0;i<m.length;i++)d+=m[i]*prev[i];if(d<0)m=m.map(a=>-a)}}
+    let mxd=0;for(let i=0;i<N.length;i++){const a=free.indexOf(2*i),b2=free.indexOf(2*i+1);mxd=Math.max(mxd,Math.hypot(a<0?0:m[a],b2<0?0:m[b2]))}if(mxd<1e-12)break;
+    const old=X.map(p=>({x:p.x,y:p.y}));free.forEach((g,k)=>{const p=X[g>>1];if(g&1)p.y+=m[k]*ds/mxd;else p.x+=m[k]*ds/mxd});project();
+    let mv=0,far=0;X.forEach((p,i)=>{mv=Math.max(mv,Math.hypot(p.x-old[i].x,p.y-old[i].y));far=Math.max(far,Math.hypot(p.x-N[i].x,p.y-N[i].y))});
+    prev=m;path.push(snap());if(mv<ds*0.2){if(++stall>=3)break}else stall=0;
+    if(kind==='sway'&&far>size*0.16)break;if(far>size*1.6)break}
+  return path.length>2?{path,kind}:null}
+function startMech(){const r=mechPath();if(!r){toast('No se ha podido calcular cómo se mueve esta estructura.');return}
+  anim={...r,t0:performance.now(),T:r.kind==='fall'?Math.min(3.5,1.6+r.path.length*0.015):3.6,end:false};dirty=true;mechBtn();
+  toast(r.kind==='fall'?'Así se deformaría con las cargas: las barras no cambian de longitud, la estructura gira por sus articulaciones.':'Las cargas no la mueven, pero se podría mover así sin deformar las barras.')}
+function stopMech(){if(!anim)return;anim=null;dirty=true;mechBtn()}
+function mechBtn(){const b=$('mechBtn');if(b)b.textContent=anim?'↺ Volver a la posición inicial':'▶ Ver cómo se deforma'}
+// posición de cada nudo en el instante actual de la animación
+function animPos(now){const a=anim,P=a.path,n=P.length-1;let t=(now-a.t0)/1000/a.T,f;
+  if(a.kind==='fall'){t=Math.min(1,t);f=t*t*n;if(t>=1)a.end=true}else{if(t>=1){t=1;a.end=true}f=Math.sin(Math.PI*2*t*2)*n;f=Math.abs(f)}// balanceo: va y vuelve dos veces
+  const i=Math.min(n-1,Math.floor(f)),u=Math.min(1,f-i),A=P[i],B=P[i+1],M=new Map();for(const[id,p]of A){const q=B.get(id);M.set(id,{x:p.x+(q.x-p.x)*u,y:p.y+(q.y-p.y)*u})}return M}
+let lastAuto='';const trussSig=()=>JSON.stringify([T.nodes.map(n=>[n.x,n.y,n.sup,n.F&&n.F.m,n.F&&n.F.a]),T.bars.map(b=>[b.a,b.b])]);
+
 /* ---------- cálculo de la viga (elementos de viga de Euler-Bernoulli, EI constante) ---------- */
 // Las reacciones salen exactas para vigas isostáticas e hiperestáticas; después V(x) y M(x) se obtienen por equilibrio de la parte izquierda.
 function solveBeam(){
@@ -395,8 +448,8 @@ function drawGrid(){const grid=css('--grid'),grid2=css('--grid2');let step=1;whi
   tag(nf(step,step<1?1:0)+' m',(x0+x1)/2,y-11,ink,'center',12,false)}
 let hover=null,pend=null,pv=null,inkS=null;// inkS: trazo a mano alzada en curso (pantalla)
 // hover: punto del ratón (mundo); pend: inicio de una barra; pv: barra en curso {a,b}
-function drawTruss(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),mot=css('--motor'),reac=css('--reac'),steel=css('--steel'),load=css('--load'),R=RT;
-  drawGrid();
+function drawTruss(moving){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),mot=css('--motor'),reac=css('--reac'),steel=css('--steel'),load=css('--load'),R=RT;
+  if(!moving)drawGrid();
   let nmax=0;if(R.ok)for(const v of R.N.values())nmax=Math.max(nmax,Math.abs(v));
   // barras
   for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const P=toS(p),Q=toS(q),on=sel&&sel.t==='bar'&&sel.id===b.id;
@@ -509,7 +562,13 @@ function drawLabels(){const out=css('--out'),ink=css('--ink'),L=curLabels();for(
   ctx.beginPath();ctx.roundRect(p.x-w/2,p.y-13,w,26,6);ctx.fill();ctx.stroke();ctx.fillStyle=ink;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(l.text,p.x,p.y+1)}}
 const curLabels=()=>mode==='truss'?T.labels:B.labels;
 const labPos=l=>mode==='truss'?toS(l):{x:bg().sx(l.x),y:l.y*ch};
-function draw(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=css('--paper');ctx.fillRect(0,0,cw,ch);ctx.lineCap='butt';if(mode==='truss')drawTruss();else drawBeam()}
+function draw(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=css('--paper');ctx.fillRect(0,0,cw,ch);ctx.lineCap='butt';
+  if(mode==='truss'&&anim){const M=animPos(performance.now()),orig=new Map(T.nodes.map(n=>[n.id,{x:n.x,y:n.y}]));
+    drawGrid();ctx.save();ctx.setLineDash([6,6]);ctx.strokeStyle=alpha(css('--steel'),0.55);ctx.lineWidth=3;// posición inicial, en fantasma
+    for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const P=toS(p),Q=toS(q);ctx.beginPath();ctx.moveTo(P.x,P.y);ctx.lineTo(Q.x,Q.y);ctx.stroke()}ctx.restore();
+    for(const n of T.nodes){const q=M.get(n.id);if(q){n.x=q.x;n.y=q.y}}
+    try{drawTruss(true)}finally{for(const n of T.nodes){const o=orig.get(n.id);n.x=o.x;n.y=o.y}}}
+  else if(mode==='truss')drawTruss();else drawBeam()}
 
 /* ---------- panel de lectura, selección y tabla ---------- */
 const dl=rows=>rows.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('');
@@ -518,7 +577,7 @@ function readTruss(){const R=RT;let lbl='Axil máximo',big='—',mini='—',cls=
   if(R.why==='empty'){chain='Dibuja barras con «╱ Barra», pon apoyos con «▲ Apoyo» y cargas con «↓ Carga». También puedes cargar un ejemplo.'}
   else if(!R.ok){big='—';w=R.why==='zero'?'Hay una barra de longitud cero.':!R.r?'La estructura no tiene apoyos: añade al menos un apoyo fijo y uno deslizante.':'La estructura es un mecanismo (inestable): puede moverse sin deformar las barras. Añade barras para triangularla o cambia los apoyos.';
     facts=[['Nudos · barras · reacciones',cnt],['Clasificación',R.r?'<span class="c">Inestable (mecanismo)</span>':'Sin apoyos']];
-    chain='Para que sea estable y se pueda calcular solo con equilibrio hace falta b + r = 2n (n nudos, b barras, r reacciones) y que esté bien triangulada.'}
+    chain='Para que sea estable y se pueda calcular solo con equilibrio hace falta b + r = 2n (n nudos, b barras, r reacciones) y que esté bien triangulada.'+(R.why==='mech'?`<div class="row"><button class="btn" id="mechBtn" style="flex:1">${anim?'↺ Volver a la posición inicial':'▶ Ver cómo se deforma'}</button></div>`:'')}
   else{let best=null;for(const b of T.bars){const N=R.N.get(b.id);if(N!=null&&(!best||Math.abs(N)>Math.abs(best.N)))best={b,N}}
     let tmax=null,cmax=null;for(const b of T.bars){const N=R.N.get(b.id);if(N==null)continue;if(N>0&&(!tmax||N>tmax.N))tmax={b,N};if(N<0&&(!cmax||N<cmax.N))cmax={b,N}}
     if(best&&best.N){big=nm(Math.abs(best.N))+'<small> kN</small>';mini=nm(Math.abs(best.N))+' kN';cls=best.N<0?'c':'';lbl='Axil máximo: barra '+barName(best.b)+' ('+nodeName(nodeById(best.b.a))+'–'+nodeName(nodeById(best.b.b))+'), '+(best.N>0?'tracción':'compresión')}
@@ -659,7 +718,8 @@ function matPanel(){$('matCard').hidden=mode!=='truss';$('resOn').setAttribute('
   for(const el of $('matDims').querySelectorAll('[data-m]'))if(el!==document.activeElement)el.value=MAT[el.dataset.m];
   const[,E,ft,fc]=MATS[MAT.m],{A,I,txt}=secProps();
   $('matInfo').innerHTML=`${txt}: A = <b>${nf(A,0)} mm²</b>, I = <b>${nf(I,0)} mm⁴</b><br>E = ${nf(E/1000,1)} GPa · resistencia: ${ft===fc?nf(ft,0)+' MPa':nf(ft,0)+' MPa a tracción, '+nf(fc,0)+' a compresión'}<br><span style="color:var(--mute)">Pandeo de Euler con las barras articuladas en sus extremos: N<sub>cr</sub> = π²·E·I / L². Valores orientativos, sin coeficientes de seguridad.</span>`}
-const setRes=on=>{if(MAT.on===on)return;MAT.on=on;changed(false)};
+const setRes=on=>{if(MAT.on===on)return;MAT.on=on;if(on)lastAuto='';changed(false)};
+$('chain').addEventListener('click',e=>{if(e.target.closest('#mechBtn')){if(anim)stopMech();else startMech()}});
 $('resOn').onclick=()=>setRes(true);$('resOff').onclick=()=>setRes(false);
 $('matM').onchange=e=>{snapshot();MAT.m=e.target.value;changed(false)};
 $('matS').onchange=e=>{snapshot();MAT.s=e.target.value;changed(false)};
@@ -667,7 +727,9 @@ $('matDims').addEventListener('input',e=>{const k=e.target.dataset.m,v=parseFloa
 $('matDims').addEventListener('change',()=>matPanel());
 
 /* ---------- cambios ---------- */
-function changed(rebuild=true){RT=solveTruss();strength(RT);RB=solveBeam();readout();matPanel();table();selPanel(rebuild);if(document.activeElement!==$('bL'))$('bL').value=B.L;dirty=true}
+function changed(rebuild=true){anim=null;RT=solveTruss();strength(RT);RB=solveBeam();readout();matPanel();table();selPanel(rebuild);if(document.activeElement!==$('bL'))$('bL').value=B.L;dirty=true;
+  // con «Comprobar» activado, una estructura inestable enseña sola cómo se deforma (una vez por cada estructura distinta)
+  if(mode==='truss'&&MAT.on&&!RT.ok&&RT.why==='mech'&&!drag){const k=trussSig();if(k!==lastAuto){lastAuto=k;startMech()}}}
 
 /* ---------- módulo y herramientas ---------- */
 const HINT={move:'Arrastra los nudos para moverlos (se ajustan a la cuadrícula de 0,5 m; con Mayús, libres). Toca un nudo o una barra para ver sus datos. Arrastra el fondo para desplazarte y usa la rueda para acercar.',
@@ -707,7 +769,7 @@ function hitBeam(sx,sy){const g=bg(),top=g.yb-7;
   return null}
 let drag=null;
 const pos=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
-cv.addEventListener('pointerdown',e=>{if(e.button>1)return;if(editing)closeEditor(true);const p=pos(e);cv.setPointerCapture(e.pointerId);
+cv.addEventListener('pointerdown',e=>{if(e.button>1)return;if(anim)stopMech();if(editing)closeEditor(true);const p=pos(e);cv.setPointerCapture(e.pointerId);
   if(e.button===1){drag={k:'pan',sx:p.x,sy:p.y,vx:view.x,vy:view.y};return}
   if(tool==='label'){e.preventDefault();const l=hitLabel(p.x,p.y);if(l){sel={t:'label',id:l.id};openEditor(l)}else openEditor(null,p);setTool('move');return}
   if(mode==='beam'){const lb=hitLabel(p.x,p.y);if(lb){sel={t:'label',id:lb.id};drag={k:'blab',o:lb,sx:p.x,sy:p.y,ox:lb.x,oy:lb.y,moved:false};changed(false);return}
@@ -868,7 +930,7 @@ async function loadExercise(){const n=exerciseName();if(n==null)return;
     if(new URLSearchParams(location.search).get('r')){try{history.replaceState(null,'',location.pathname.replace(/[^/]*$/,'')+encodeURIComponent(n)+location.hash)}catch(e){}}}
   catch(e){toast('No se ha encontrado el ejercicio «'+n+'» en la carpeta ejercicios.')}}
 loadExercise();
-function frame(){if(dirty&&cw){dirty=false;draw()}requestAnimationFrame(frame)}
+function frame(){if(anim&&!anim.end)dirty=true;if(dirty&&cw){dirty=false;draw()}requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
 // para las pruebas automáticas
 window.__est={toS,bg,solveTruss:()=>RT,solveBeam:()=>RB,get T(){return T},get B(){return B},set T(v){T=v;changed()},set B(v){B=v;changed()},setMode,example,Vx,Mx};
