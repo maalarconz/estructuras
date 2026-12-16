@@ -94,7 +94,7 @@ tbody tr{cursor:pointer}tbody tr.on{background:light-dark(#f0eee6,#22252a)}
     <div class="toast" id="toast" role="status"></div>
     <input type="text" class="labed" id="labEd" maxlength="80" aria-label="Texto de la etiqueta" autocomplete="off">
     <div class="tools">
-      <button class="tonly" id="tMove" data-tool="move" aria-pressed="true" title="Mover nudos y seleccionar (tecla M)">↖ Mover</button>
+      <button class="tonly" id="tMove" data-tool="move" aria-pressed="true" title="Seleccionar nudos y barras para ver sus datos, y arrastrarlos para moverlos (tecla S o M)">↖ Seleccionar</button>
       <button class="tonly" id="tDraw" data-tool="draw" aria-pressed="false" title="Dibujar a mano alzada: un trazo con esquinas se convierte en barras; un triangulito bajo un nudo, en un apoyo (tecla D)">✎ Dibujar</button>
       <button class="tonly" id="tBar" data-tool="bar" aria-pressed="false" title="Dibujar barras: arrastra de un punto a otro (tecla B)">╱ Barra</button>
       <button class="tonly" id="tSup" data-tool="sup" aria-pressed="false" title="Poner o cambiar el apoyo de un nudo (tecla A)">▲ Apoyo</button>
@@ -732,7 +732,7 @@ function changed(rebuild=true){anim=null;RT=solveTruss();strength(RT);RB=solveBe
   if(mode==='truss'&&MAT.on&&!RT.ok&&RT.why==='mech'&&!drag){const k=trussSig();if(k!==lastAuto){lastAuto=k;startMech()}}}
 
 /* ---------- módulo y herramientas ---------- */
-const HINT={move:'Arrastra los nudos para moverlos (se ajustan a la cuadrícula de 0,5 m; con Mayús, libres). Toca un nudo o una barra para ver sus datos. Arrastra el fondo para desplazarte y usa la rueda para acercar.',
+const HINT={move:'Toca un nudo o una barra para seleccionarlo y ver sus datos; arrástralo para moverlo (se ajusta a la cuadrícula de 0,5 m; con Mayús, libre). Arrastra el fondo para desplazarte y usa la rueda para acercar.',
   draw:'Dibuja a mano alzada: cada tramo recto del trazo se convierte en una barra (las esquinas son nudos y se ajustan a la cuadrícula o al nudo más cercano; si cierras el trazo, se cierra la figura). Un triangulito dibujado justo debajo de un nudo le pone un apoyo (otro triangulito lo cambia a deslizante).',
   bar:'Arrastra de un punto a otro, o toca dos puntos, para crear una barra. Si el punto no es un nudo, se crea uno nuevo. Esc para cancelar.',
   sup:'Toca un nudo para ponerle apoyo; cada toque lo cambia: articulado fijo → deslizante sobre el suelo → deslizante sobre una pared → sin apoyo.',
@@ -847,7 +847,7 @@ addEventListener('keydown',e=>{const tg=e.target;if(tg.tagName==='INPUT'||tg.tag
   if(e.altKey)return;const k=e.key.toLowerCase();
   if(e.key==='Delete'||e.key==='Backspace'){if(sel){e.preventDefault();delSel()}return}
   if(e.key==='Escape'){if(pend||pv){pend=pv=null;dirty=true}else setTool('move');return}
-  const map={m:'move',d:'draw',b:'bar',a:'sup',f:'load',t:'label'};if(map[k]){setTool(map[k]);return}
+  const map={m:'move',s:'move',d:'draw',b:'bar',a:'sup',f:'load',t:'label'};if(map[k]){setTool(map[k]);return}
   if(k==='v'){$('valBtn').click()}else if(k==='n'&&mode==='truss'){$('numBtn').click()}});
 
 /* ---------- etiquetas y palabra clave ---------- */
