@@ -646,7 +646,8 @@ function selPanel(force){const o=selObj();if(sel&&!o)sel=null;const key=mode+(se
     <div class="row seg" role="group" aria-label="Dirección rápida"><button data-dir="270" title="Hacia abajo">↓</button><button data-dir="180" title="Hacia la izquierda">←</button><button data-dir="0" title="Hacia la derecha">→</button><button data-dir="90" title="Hacia arriba">↑</button></div>
     <div class="info" id="selInfo"></div>${del}${T.bars.filter(b=>b.a===o.id||b.b===o.id).length===2?'<div class="row"><button class="btn" data-act="merge" style="flex:1" title="Quita el nudo y une sus dos barras en una sola (Mayús + Supr)">Quitar el nudo y unir sus 2 barras</button></div>':''}`}
   else if(sel.t==='bar'){t='Barra '+barName(o);const q=nodeById(o.b);h=`<div class="grid2">${fld('Longitud (m)','bl',0,'0.01','min="0.01"')}${fld('Ángulo (°)','ba',0,'1')}</div>
-    <p class="empty" style="margin:2px 0 6px">Ángulo desde la horizontal, en sentido antihorario. Al cambiarlos se mueve el nudo ${q?nodeName(q):''}.</p><div class="info" id="selInfo"></div>${del}`}
+    <p class="empty" style="margin:2px 0 6px">Ángulo desde la horizontal, en sentido antihorario. Al cambiarlos se mueve el nudo ${q?nodeName(q):''}.</p><div class="info" id="selInfo"></div>
+    <div class="row" style="align-items:flex-end"><label class="fld" style="flex:1"><span>Nudo nuevo a (m) de ${nodeName(nodeById(o.a))}</span><input type="number" id="splitD" step="0.1" min="0" value="${+(barLen(o)/2).toFixed(3)}"></label><button class="btn" data-act="split" title="Añade un nudo en la barra y la convierte en dos (también con doble clic sobre la barra)">Partir en dos</button></div>${del}`}
   else if(sel.t==='label'){t='Etiqueta';h=`<div class="row"><input type="text" data-f="text" maxlength="80" style="flex:1;width:auto" value="${esc(o.text)}"></div>${del}`}
   else if(sel.t==='sup'){t=SUPN[o.type]+' '+supName(o);
     h=`<div class="row seg" role="group" aria-label="Tipo de apoyo"><button data-type="pin">▲ Fijo</button><button data-type="roller">◓ Móvil</button><button data-type="fixed">▮ Empotr.</button></div>
@@ -693,12 +694,19 @@ $('selBody').addEventListener('input',e=>{const el=e.target,f=el.dataset.f,o=sel
   changed(false)});
 $('selBody').addEventListener('change',e=>{const o=selObj();if(o&&e.target.dataset.f==='text'&&!o.text.trim()){delSel()}});
 $('selBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const o=selObj();if(!o)return;
-  if(b.dataset.act==='del'){delSel();return}if(b.dataset.act==='merge'){mergeNode(o);return}snapshot();
+  if(b.dataset.act==='del'){delSel();return}if(b.dataset.act==='merge'){mergeNode(o);return}if(b.dataset.act==='split'){splitBar(o,parseFloat($('splitD').value));return}snapshot();
   if(b.dataset.dir!=null){o.F={m:o.F&&o.F.m?o.F.m:10,a:+b.dataset.dir}}
   else if(b.dataset.type)o.type=b.dataset.type;
   else if(b.dataset.sense)o.M=Math.abs(o.M)*+b.dataset.sense;
   else if(b.dataset.shape){const q=Math.max(Math.abs(o.q1),Math.abs(o.q2))||5;if(b.dataset.shape==='u'){o.q1=o.q2=q}else if(b.dataset.shape==='up'){o.q1=0;o.q2=q}else{o.q1=q;o.q2=0}}
   changed(true)});
+// Parte una barra en dos con un nudo nuevo a la distancia d (m) de su nudo inicial; la primera mitad conserva el número.
+function splitBar(b,d){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)return;const L=Math.hypot(q.x-p.x,q.y-p.y);
+  if(Math.abs(d-L/2)<6e-4)d=L/2;// el centro, aunque la casilla lo muestre redondeado
+  if(!(d>0.005&&d<L-0.005)){toast('El nudo tiene que quedar dentro de la barra: entre 0 y '+nm(L)+' m desde '+nodeName(p)+'.');return}
+  const t=d/L,x=p.x+t*(q.x-p.x),y=p.y+t*(q.y-p.y),cl=v=>Math.abs(v-Math.round(v*1e6)/1e6)<1e-9?Math.round(v*1e6)/1e6:v;
+  snapshot();const n={id:T.nid++,x:cl(x),y:cl(y),sup:null,F:null};T.nodes.push(n);T.bars.splice(T.bars.indexOf(b),1,{id:b.id,a:b.a,b:n.id},{id:T.bid++,a:n.id,b:b.b});
+  sel={t:'node',id:n.id};changed();toast('Barra partida en dos con el nudo '+nodeName(n)+' (a '+nm(d)+' m de '+nodeName(p)+').')}
 // Quita un nudo al que llegan dos barras y las sustituye por una sola barra entre sus otros extremos (conserva el número de la primera).
 function mergeNode(n){const bs=T.bars.filter(b=>b.a===n.id||b.b===n.id);if(bs.length!==2){toast('Solo se puede unir cuando al nudo llegan exactamente dos barras (a '+nodeName(n)+' llegan '+bs.length+').');return}
   const far=b=>b.a===n.id?b.b:b.a,pa=far(bs[0]),pb=far(bs[1]);if(pa===pb){toast('Las dos barras van al mismo nudo: no se pueden unir.');return}
@@ -779,6 +787,7 @@ function gridPt(w,free){if(!free)return{x:Math.round(w.x/SNAP)*SNAP,y:Math.round
 const snapPt=(w,free)=>{const n=hitNode(toS(w).x,toS(w).y);if(n)return{x:n.x,y:n.y,id:n.id};return gridPt(w,free||!snapOn)};
 function hitNode(sx,sy){let best=null,bd=14;for(const n of T.nodes){const p=toS(n),d=Math.hypot(p.x-sx,p.y-sy);if(d<bd){bd=d;best=n}}return best}
 function segD(px,py,a,b){const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;let t=l?((px-a.x)*dx+(py-a.y)*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(px-a.x-t*dx,py-a.y-t*dy)}
+const barLen=b=>{const p=nodeById(b.a),q=nodeById(b.b);return p&&q?Math.hypot(q.x-p.x,q.y-p.y):0};
 function hitBar(sx,sy){let best=null,bd=9;for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const d=segD(sx,sy,toS(p),toS(q));if(d<bd){bd=d;best=b}}return best}
 function hitLabel(sx,sy){ctx.font='600 15px Barlow,system-ui,sans-serif';const L=curLabels();for(let i=L.length-1;i>=0;i--){const l=L[i],p=labPos(l),w=ctx.measureText(l.text).width+14;if(Math.abs(sx-p.x)<=w/2&&Math.abs(sy-p.y)<=14)return l}return null}
 function hitBeam(sx,sy){const g=bg(),top=g.yb-7;
@@ -862,7 +871,13 @@ function endDrag(e){const d=drag;drag=null;cv.classList.remove('dragging');if(!d
   if(d.k==='bitem'||d.k==='node'||d.k==='barmv'||d.k==='force')changed(false)}
 cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
 cv.addEventListener('pointerleave',()=>{hover=null;if(pend)dirty=true});
-cv.addEventListener('dblclick',e=>{const p=pos(e),l=hitLabel(p.x,p.y);if(l){sel={t:'label',id:l.id};openEditor(l)}});
+cv.addEventListener('dblclick',e=>{const p=pos(e),l=hitLabel(p.x,p.y);if(l){sel={t:'label',id:l.id};openEditor(l);return}
+  // doble clic sobre una barra (sin tocar un nudo): se parte en dos por ese punto (en la cuadrícula si cae en ella; si no, al centímetro)
+  if(mode!=='truss'||tool!=='move'||hitNode(p.x,p.y))return;const b=hitBar(p.x,p.y);if(!b)return;const P=nodeById(b.a),Q=nodeById(b.b),L=barLen(b),w=toW(p.x,p.y);
+  let d=((w.x-P.x)*(Q.x-P.x)+(w.y-P.y)*(Q.y-P.y))/L;
+  if(snapOn){const g={x:Math.round((P.x+d/L*(Q.x-P.x))/SNAP)*SNAP,y:Math.round((P.y+d/L*(Q.y-P.y))/SNAP)*SNAP},dg=((g.x-P.x)*(Q.x-P.x)+(g.y-P.y)*(Q.y-P.y))/L;
+    if(Math.abs((g.x-P.x)*(Q.y-P.y)-(g.y-P.y)*(Q.x-P.x))/L<1e-6)d=dg;else d=Math.round(d*100)/100}else d=Math.round(d*100)/100;
+  splitBar(b,d)});
 cv.addEventListener('wheel',e=>{if(mode!=='truss')return;e.preventDefault();const p=pos(e);zoomAt(Math.exp(-e.deltaY*0.0015),p.x,p.y)},{passive:false});
 addEventListener('keydown',e=>{const tg=e.target;if(tg.tagName==='INPUT'||tg.tagName==='SELECT'||tg.tagName==='TEXTAREA')return;
   if((e.ctrlKey||e.metaKey)&&!e.altKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undo()}else if(k==='s'&&!$('fileRow').hidden){e.preventDefault();saveFile()}return}
@@ -937,10 +952,10 @@ st.addEventListener('drop',e=>{const f=e.dataTransfer.files&&e.dataTransfer.file
 const ro=new ResizeObserver(()=>{const r=st.getBoundingClientRect(),first=!cw;cw=r.width;ch=r.height;dpr=window.devicePixelRatio||1;cv.width=Math.round(cw*dpr);cv.height=Math.round(ch*dpr);if(first)fit();dirty=true});
 ro.observe(st);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>dirty=true);
-// Al abrir: la estructura de ejemplo más sencilla y una viga biapoyada. Con ?modo=vigas se abre el módulo de vigas.
+// Al abrir: el lienzo en blanco (estructura y viga vacías). Con ?modo=vigas se abre el módulo de vigas.
 // Con ?ejercicio=nombre (o ?f=nombre, o simplemente ?nombre) se abre ejercicios/nombre.json.
 // La dirección corta …/estructuras/nombre llega desde 404.html como ?r=nombre y se vuelve a mostrar corta.
-T=EXT.tri[1]();B=EXB.bp[1]();
+T=blankT();B=blankB();
 {const q=new URLSearchParams(location.search).get('modo');setMode(q&&/^vig/i.test(q)?'beam':'truss',true);changed()}
 function exerciseName(){const q=new URLSearchParams(location.search);let n=q.get('ejercicio')||q.get('f')||q.get('r');
   if(!n)for(const[k,v]of q)if(!v){n=k;break}

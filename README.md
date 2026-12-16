@@ -12,6 +12,7 @@ Tiene dos módulos, que se eligen arriba del panel:
 - Dibuja barras con **╱ Barra** (tecla B): arrastra de un punto a otro, o toca dos puntos. Los extremos se ajustan a una cuadrícula de 0,5 m y, si no hay nudo, se crea uno. Si el nudo nuevo cae sobre una barra, la barra se parte y queda unida a él.
 - **Modo libre** (botón **# Cuadrícula**, tecla G): desactivado el ajuste, los nudos van donde los pongas (al centímetro), así que las barras pueden tener cualquier longitud y ángulo; siguen pegándose a los nudos cercanos y, si un nudo nuevo cae sobre una barra, la barra se parte en él. Mientras dibujas una barra se ve su longitud y su ángulo. La elección se recuerda en el navegador.
 - **Longitud y ángulo exactos**: al seleccionar una barra se pueden escribir su longitud (m) y su ángulo (°, desde la horizontal en sentido antihorario); se mueve el nudo final de la barra.
+- **Partir una barra en dos**: doble clic sobre la barra con «↖ Seleccionar» pone un nudo en ese punto (en la cuadrícula si cae en ella; si no, al centímetro); también se puede seleccionar la barra, escribir a qué distancia de su primer nudo va el nudo nuevo (por defecto, el centro) y pulsar «Partir en dos».
 - **Quitar un nudo uniendo sus barras**: si a un nudo llegan exactamente dos barras, el botón «Quitar el nudo y unir sus 2 barras» del panel (o Mayús + Supr) lo quita y deja una sola barra entre los otros dos extremos (por ejemplo, dos barras seguidas pasan a ser una más larga). Si el nudo tenía apoyo o carga, se pierden.
 - Pon apoyos con **▲ Apoyo** (tecla A): cada toque en un nudo cambia entre articulado fijo, deslizante sobre el suelo, deslizante sobre una pared y sin apoyo.
 - Pon cargas con **↓ Carga** (tecla F): un toque pone 10 kN hacia abajo; arrastrando desde el nudo se elige la dirección. El valor y el ángulo se cambian en el panel.
@@ -20,6 +21,7 @@ Tiene dos módulos, que se eligen arriba del panel:
 - Cada barra lleva su **número** en un circulito sobre el dibujo (botón **N.º**, tecla N, para mostrarlo u ocultarlo), el mismo que en la tabla.
 - **Resistencia de las barras** (panel «Resistencia de las barras» → «Comprobar»): eliges el material (acero S275, aluminio, madera de pino C24 o PLA de impresión 3D) y la sección, la misma para todas las barras (tubo redondo D × e, redondo macizo o rectangular/listón b × h). Para cada barra calcula la tensión `σ = N / A`, la carga crítica de pandeo de Euler `Ncr = π²·E·I / L²` (barras articuladas en los extremos, con la inercia mínima de la sección) y el aprovechamiento. Si supera el 100 %, la barra **se rompe** (tracción), **se aplasta** (compresión) o **pandea** (compresión, se dibuja doblada). El panel dice qué barra es la más exigida y cuántas veces se podrían multiplicar las cargas antes de que falle la primera; la tabla añade σ, Ncr, el aprovechamiento y el estado de cada barra. Son valores orientativos, sin coeficientes de seguridad.
 - **Estructuras inestables que se mueven**: si la estructura es un mecanismo, el botón «▶ Ver cómo se deforma» del panel (o directamente, con «Comprobar» activado) enseña cómo cede: las barras giran por sus articulaciones sin cambiar de longitud, en la dirección en que empujan las cargas, hasta que se bloquea o llega al suelo; la posición inicial queda dibujada en gris discontinuo. Si las cargas no la mueven (por ejemplo, porque están alineadas con las barras), se balancea a un lado y a otro para enseñar el movimiento posible. «↺ Volver a la posición inicial» o tocar el lienzo la devuelven a su sitio.
+- El programa se abre con el lienzo en blanco (salvo que la dirección indique un ejercicio).
 - Ejemplos: triángulo, cercha de cubierta, celosías Pratt, Howe y Warren, ménsula anclada a una pared, grúa con carga inclinada, estructura hiperestática y mecanismo.
 
 ## Vigas
@@ -60,6 +62,7 @@ Abre `index.html` en cualquier navegador moderno, o visita la demo de GitHub Pag
 | Mostrar u ocultar los valores | «Valores» (V) |
 | Añadir una etiqueta | «Aa Etiqueta» (T), toca el lienzo y escribe; Intro para terminar |
 | Borrar lo seleccionado | Tecla Supr o botón «Eliminar» |
+| Partir una barra en dos | Doble clic sobre ella, o selecciónala y pulsa «Partir en dos» |
 | Quitar un nudo y unir sus dos barras | Selecciona el nudo y pulsa «Quitar el nudo y unir sus 2 barras» (o Mayús + Supr) |
 | Dibujar sin cuadrícula (cualquier longitud y ángulo) | «# Cuadrícula» (G) para desactivar el ajuste |
 | Dar a una barra una longitud o un ángulo exactos | Selecciónala y escríbelos en el panel |
