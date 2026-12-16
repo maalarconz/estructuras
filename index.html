@@ -70,6 +70,8 @@ select{width:100%}
 .seg{display:flex;flex:1}.seg button{flex:1;min-height:44px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600;padding:0 6px}
 .seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0}.seg button+button{border-left:0}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg.mini{flex:0 0 auto}.seg.mini button{min-height:28px;font-size:13px;padding:0 12px;flex:0 0 auto}
+.ulbl{font-size:13px;color:var(--mute);margin-right:8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .btn.del{color:var(--motor)}
 .empty{color:var(--mute);font-size:14px;margin:0}
@@ -111,7 +113,7 @@ tbody tr{cursor:pointer}tbody tr.on{background:light-dark(#f0eee6,#22252a)}
   </section>
 
   <aside>
-    <div class="card lvcard"><div class="row" style="margin:0"><span class="lvt">Módulo</span><div class="seg" role="group" aria-label="Módulo"><button id="mTruss" aria-pressed="true" title="Estructuras articuladas: celosías, cerchas y triangulaciones. Calcula el esfuerzo axil de cada barra">Estructuras</button><button id="mBeam" aria-pressed="false" title="Vigas: reacciones, esfuerzo cortante y momento flector">Vigas</button></div></div><div class="row" style="margin:10px 0 0"><span class="lvt">Fuerzas</span><div class="seg" role="group" aria-label="Unidades de fuerza"><button id="uKN" aria-pressed="true" title="Fuerzas en kilonewtons (kN, kN/m, kN·m)">kN</button><button id="uN" aria-pressed="false" title="Fuerzas en newtons (N, N/m, N·m)">N</button></div></div></div>
+    <div class="card lvcard"><div class="row" style="margin:0"><span class="lvt">Módulo</span><div class="seg" role="group" aria-label="Módulo"><button id="mTruss" aria-pressed="true" title="Estructuras articuladas: celosías, cerchas y triangulaciones. Calcula el esfuerzo axil de cada barra">Estructuras</button><button id="mBeam" aria-pressed="false" title="Vigas: reacciones, esfuerzo cortante y momento flector">Vigas</button></div></div><div class="row" style="margin:8px 0 0;justify-content:flex-end"><span class="ulbl">Unidades de fuerza</span><div class="seg mini" role="group" aria-label="Unidades de fuerza"><button id="uKN" aria-pressed="true" title="Fuerzas en kilonewtons (kN, kN/m, kN·m)">kN</button><button id="uN" aria-pressed="false" title="Fuerzas en newtons (N, N/m, N·m)">N</button></div></div></div>
     <details class="card read" id="readD" open>
       <summary><span class="lbl" id="rdLbl">—</span><b id="rdMini">—</b><span class="chev" aria-hidden="true"></span></summary>
       <div class="big" id="rdBig">—</div>
@@ -639,6 +641,7 @@ function selObj(){if(!sel)return null;const f=(a,id)=>a.find(o=>o.id===id)||null
   return sel.t==='sup'?f(B.sups,sel.id):sel.t==='load'?f(B.loads,sel.id):sel.t==='label'?f(B.labels,sel.id):null}
 const fld=(lab,f,v,step='any',extra='')=>`<label class="fld"><span>${lab}</span><input type="number" step="${step}" data-f="${f}" value="${+(+v).toFixed(4)}" ${extra}></label>`;
 let selKey='';
+const useg=()=>`<div class="row" style="justify-content:flex-end;margin-top:-2px"><span class="ulbl">Unidades</span><div class="seg mini" role="group" aria-label="Unidades de fuerza"><button data-unit="kN" aria-pressed="${!unitN}">kN</button><button data-unit="N" aria-pressed="${unitN}">N</button></div></div>`;
 function selPanel(force){const o=selObj();if(sel&&!o)sel=null;const key=mode+(sel?sel.t+sel.id:'');
   if(!force&&key===selKey){syncSel();return}selKey=key;let t='Selección',h='';
   const del='<div class="row"><button class="btn del" data-act="del" style="flex:1">Eliminar (Supr)</button></div>';
@@ -646,7 +649,7 @@ function selPanel(force){const o=selObj();if(sel&&!o)sel=null;const key=mode+(se
   else if(sel.t==='node'){t='Nudo '+nodeName(o);
     h=`<div class="grid2">${fld('X (m)','x',o.x,'0.5')}${fld('Y (m)','y',o.y,'0.5')}</div>
     <div class="row"><label class="fld" style="flex:1"><span>Apoyo</span><select data-f="sup"><option value="">Sin apoyo</option>${Object.entries(TSUPN).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label></div>
-    <div class="grid2">${fld('Carga ('+uF()+')','fm',o.F?o.F.m:0,'1','min="0"')}${fld('Dirección (°)','fa',o.F?o.F.a:270,'15')}</div>
+    <div class="grid2">${fld('Carga ('+uF()+')','fm',o.F?o.F.m:0,'1','min="0"')}${fld('Dirección (°)','fa',o.F?o.F.a:270,'15')}</div>${useg()}
     <div class="row seg" role="group" aria-label="Dirección rápida"><button data-dir="270" title="Hacia abajo">↓</button><button data-dir="180" title="Hacia la izquierda">←</button><button data-dir="0" title="Hacia la derecha">→</button><button data-dir="90" title="Hacia arriba">↑</button></div>
     <div class="info" id="selInfo"></div>${del}${T.bars.filter(b=>b.a===o.id||b.b===o.id).length===2?'<div class="row"><button class="btn" data-act="merge" style="flex:1" title="Quita el nudo y une sus dos barras en una sola (Mayús + Supr)">Quitar el nudo y unir sus 2 barras</button></div>':''}`}
   else if(sel.t==='bar'){t='Barra '+barName(o);const q=nodeById(o.b);h=`<div class="grid2">${fld('Longitud (m)','bl',0,'0.01','min="0.01"')}${fld('Ángulo (°)','ba',0,'1')}</div>
@@ -656,11 +659,11 @@ function selPanel(force){const o=selObj();if(sel&&!o)sel=null;const key=mode+(se
   else if(sel.t==='sup'){t=SUPN[o.type]+' '+supName(o);
     h=`<div class="row seg" role="group" aria-label="Tipo de apoyo"><button data-type="pin">▲ Fijo</button><button data-type="roller">◓ Móvil</button><button data-type="fixed">▮ Empotr.</button></div>
     <div class="grid2">${fld('Posición x (m)','x',o.x,bSnap())}</div><div class="info" id="selInfo"></div>${del}`}
-  else if(o.type==='point'){t='Carga puntual';h=`<div class="grid2">${fld('Valor ('+uF()+', + hacia abajo)','P',o.P,'1')}${fld('Posición x (m)','x',o.x,bSnap())}</div>${del}`}
-  else if(o.type==='dist'){t='Carga repartida';h=`<div class="grid2">${fld('Desde x (m)','a',o.a,bSnap())}${fld('Hasta x (m)','b',o.b,bSnap())}${fld('q al inicio ('+uQ()+')','q1',o.q1,'0.5')}${fld('q al final ('+uQ()+')','q2',o.q2,'0.5')}</div>
+  else if(o.type==='point'){t='Carga puntual';h=`<div class="grid2">${fld('Valor ('+uF()+', + hacia abajo)','P',o.P,'1')}${fld('Posición x (m)','x',o.x,bSnap())}</div>${useg()}${del}`}
+  else if(o.type==='dist'){t='Carga repartida';h=`<div class="grid2">${fld('Desde x (m)','a',o.a,bSnap())}${fld('Hasta x (m)','b',o.b,bSnap())}${fld('q al inicio ('+uQ()+')','q1',o.q1,'0.5')}${fld('q al final ('+uQ()+')','q2',o.q2,'0.5')}</div>${useg()}
     <div class="row seg" role="group" aria-label="Forma"><button data-shape="u" title="La misma q en toda la carga">Uniforme</button><button data-shape="up" title="De 0 a q">Triangular ◢</button><button data-shape="dn" title="De q a 0">Triangular ◣</button></div>
     <div class="info" id="selInfo"></div>${del}`}
-  else if(o.type==='moment'){t='Momento aplicado';h=`<div class="grid2">${fld('Valor ('+uM()+')','Mabs',Math.abs(o.M),'1','min="0"')}${fld('Posición x (m)','x',o.x,bSnap())}</div>
+  else if(o.type==='moment'){t='Momento aplicado';h=`<div class="grid2">${fld('Valor ('+uM()+')','Mabs',Math.abs(o.M),'1','min="0"')}${fld('Posición x (m)','x',o.x,bSnap())}</div>${useg()}
     <div class="row seg" role="group" aria-label="Sentido"><button data-sense="1">↺ Antihorario</button><button data-sense="-1">↻ Horario</button></div>${del}`}
   $('selTitle').textContent=t;$('selBody').innerHTML=h;syncSel(true)}
 function syncSel(all){const o=selObj(),body=$('selBody');if(!o)return;
@@ -698,7 +701,7 @@ $('selBody').addEventListener('input',e=>{const el=e.target,f=el.dataset.f,o=sel
   changed(false)});
 $('selBody').addEventListener('change',e=>{const o=selObj();if(o&&e.target.dataset.f==='text'&&!o.text.trim()){delSel()}});
 $('selBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const o=selObj();if(!o)return;
-  if(b.dataset.act==='del'){delSel();return}if(b.dataset.act==='merge'){mergeNode(o);return}if(b.dataset.act==='split'){splitBar(o,parseFloat($('splitD').value));return}snapshot();
+  if(b.dataset.act==='del'){delSel();return}if(b.dataset.act==='merge'){mergeNode(o);return}if(b.dataset.act==='split'){splitBar(o,parseFloat($('splitD').value));return}if(b.dataset.unit){setUnit(b.dataset.unit==='N');return}snapshot();
   if(b.dataset.dir!=null){o.F={m:o.F&&o.F.m?o.F.m:10,a:+b.dataset.dir}}
   else if(b.dataset.type)o.type=b.dataset.type;
   else if(b.dataset.sense)o.M=Math.abs(o.M)*+b.dataset.sense;
@@ -770,7 +773,7 @@ function setTool(t){if(mode==='beam'&&t!=='label')t='move';if(tool===t&&t!=='mov
 for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>setTool(b.dataset.tool);
 function setMode(m,quiet){if(editing)closeEditor(false);mode=m;document.body.classList.toggle('beam',m==='beam');$('mTruss').setAttribute('aria-pressed',m==='truss');$('mBeam').setAttribute('aria-pressed',m==='beam');
   $('beamCard').hidden=m!=='beam';requestAnimationFrame(()=>{if(m==='truss')fit()});sel=null;warnHide='';fillExamples();setTool('move');if(!quiet)changed();try{const u=new URL(location.href);if(u.searchParams.has('modo')||m==='beam'){u.searchParams.set('modo',m==='beam'?'vigas':'estructuras');history.replaceState(null,'',u)}}catch(e){}}
-function setUnit(n){unitN=n;$('uN').setAttribute('aria-pressed',n);$('uKN').setAttribute('aria-pressed',!n);try{localStorage.setItem('est.unit',n?'N':'kN')}catch(e){}selPanel(true);changed(false)}
+function setUnit(n){if(unitN===n)return;unitN=n;$('uN').setAttribute('aria-pressed',n);$('uKN').setAttribute('aria-pressed',!n);try{localStorage.setItem('est.unit',n?'N':'kN')}catch(e){}selPanel(true);changed(false)}
 $('uN').onclick=()=>!unitN&&setUnit(true);$('uKN').onclick=()=>unitN&&setUnit(false);$('uN').setAttribute('aria-pressed',unitN);$('uKN').setAttribute('aria-pressed',!unitN);
 $('mTruss').onclick=()=>mode!=='truss'&&setMode('truss');$('mBeam').onclick=()=>mode!=='beam'&&setMode('beam');
 $('valBtn').onclick=()=>{showVals=!showVals;$('valBtn').setAttribute('aria-pressed',showVals);dirty=true};
