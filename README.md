@@ -8,11 +8,14 @@ Tiene dos módulos, que se eligen arriba del panel:
 
 ## Estructuras (celosías, cerchas, triangulaciones)
 
+- Dibuja a mano alzada con **✎ Dibujar** (tecla D), como en engranajes: cada tramo recto del trazo se convierte en una barra; las esquinas pasan a ser nudos y se ajustan al nudo más cercano o a la cuadrícula de 0,5 m, y si cierras el trazo se cierra la figura (un triángulo de un solo trazo da tres barras). Un triangulito dibujado justo debajo de un nudo le pone un apoyo articulado fijo; otro triangulito lo cambia a deslizante.
 - Dibuja barras con **╱ Barra** (tecla B): arrastra de un punto a otro, o toca dos puntos. Los extremos se ajustan a una cuadrícula de 0,5 m y, si no hay nudo, se crea uno. Si el nudo nuevo cae sobre una barra, la barra se parte y queda unida a él.
 - Pon apoyos con **▲ Apoyo** (tecla A): cada toque en un nudo cambia entre articulado fijo, deslizante sobre el suelo, deslizante sobre una pared y sin apoyo.
 - Pon cargas con **↓ Carga** (tecla F): un toque pone 10 kN hacia abajo; arrastrando desde el nudo se elige la dirección. El valor y el ángulo se cambian en el panel.
 - Mueve los nudos con **↖ Mover** (tecla M; con Mayús se mueven libres) o escribe sus coordenadas en el panel.
 - Calcula el **esfuerzo axil** de cada barra (azul: tracción, rojo: compresión, gris: sin esfuerzo; el grosor es proporcional al esfuerzo), las **reacciones** de los apoyos y la clasificación: isostática (b + r = 2n), hiperestática (de qué grado) o mecanismo.
+- Cada barra lleva su **número** en un circulito sobre el dibujo (botón **N.º**, tecla N, para mostrarlo u ocultarlo), el mismo que en la tabla.
+- **Resistencia de las barras** (panel «Resistencia de las barras» → «Comprobar»): eliges el material (acero S275, aluminio, madera de pino C24 o PLA de impresión 3D) y la sección, la misma para todas las barras (tubo redondo D × e, redondo macizo o rectangular/listón b × h). Para cada barra calcula la tensión `σ = N / A`, la carga crítica de pandeo de Euler `Ncr = π²·E·I / L²` (barras articuladas en los extremos, con la inercia mínima de la sección) y el aprovechamiento. Si supera el 100 %, la barra **se rompe** (tracción), **se aplasta** (compresión) o **pandea** (compresión, se dibuja doblada). El panel dice qué barra es la más exigida y cuántas veces se podrían multiplicar las cargas antes de que falle la primera; la tabla añade σ, Ncr, el aprovechamiento y el estado de cada barra. Son valores orientativos, sin coeficientes de seguridad.
 - Ejemplos: triángulo, cercha de cubierta, celosías Pratt, Howe y Warren, ménsula anclada a una pared, grúa con carga inclinada, estructura hiperestática y mecanismo.
 
 ## Vigas
@@ -43,7 +46,10 @@ Abre `index.html` en cualquier navegador moderno, o visita la demo de GitHub Pag
 | Acción | Cómo |
 |---|---|
 | Cambiar de módulo | Botones «Estructuras» / «Vigas» del panel |
+| Dibujar a mano alzada | «✎ Dibujar» (D) y traza la estructura; un triangulito bajo un nudo pone un apoyo |
 | Dibujar una barra | «╱ Barra» (B) y arrastra de un punto a otro |
+| Mostrar u ocultar el número de las barras | «N.º» (N) |
+| Comprobar si las barras aguantan | Panel «Resistencia de las barras» → «Comprobar», y elige material y sección |
 | Poner o cambiar un apoyo | «▲ Apoyo» (A) y toca el nudo |
 | Poner una carga | «↓ Carga» (F) y toca el nudo; cambia el valor en el panel |
 | Moverse por el plano | Arrastra el fondo; rueda del ratón para el zoom |
