@@ -28,6 +28,7 @@ Tiene dos módulos, que se eligen arriba del panel:
 ## Vigas
 
 - Viga horizontal de la longitud que se quiera, con **apoyos fijos, apoyos móviles y empotramientos**, y **cargas puntuales, repartidas (uniformes o triangulares) y momentos**. Se añaden desde el panel «Añadir a la viga», se arrastran a lo largo de la viga y sus valores se cambian en el panel.
+- Las cargas puntuales pueden ir **inclinadas**: se escribe el ángulo con la viga en el panel o se arrastra el círculo de la cola de la flecha, y el ángulo se ve en el lienzo. Su componente horizontal la recogen los apoyos fijos y los empotramientos, y la tabla añade el esfuerzo axil N.
 - Calcula las **reacciones** y dibuja los diagramas de **esfuerzo cortante** y **momento flector**, con los valores en los puntos clave y el flector máximo (donde el cortante se anula). La tabla de abajo da V a cada lado y M en cada punto.
 - Resuelve también vigas **hiperestáticas** (continuas, biempotradas…), suponiendo sección y material constantes.
 

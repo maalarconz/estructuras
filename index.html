@@ -321,6 +321,9 @@ let lastAuto='';const trussSig=()=>JSON.stringify([T.nodes.map(n=>[n.x,n.y,n.sup
 
 /* ---------- cálculo de la viga (elementos de viga de Euler-Bernoulli, EI constante) ---------- */
 // Las reacciones salen exactas para vigas isostáticas e hiperestáticas; después V(x) y M(x) se obtienen por equilibrio de la parte izquierda.
+// Carga puntual inclinada: ang = ángulo (°) entre la línea de la carga y la viga, medido desde la izquierda; 90 = perpendicular.
+// Con P > 0 empuja hacia abajo: componente vertical P·sen(ang) hacia abajo y horizontal P·cos(ang) hacia la derecha.
+const pAng=l=>l.ang==null?90:l.ang,pV=l=>l.P*Math.sin(pAng(l)*DEG),pH=l=>{const h=l.P*Math.cos(pAng(l)*DEG);return Math.abs(h)<1e-12*(1+Math.abs(l.P))?0:h};
 function solveBeam(){
   const L=B.L,res={ok:false,why:'',xs:[],R:new Map(),deg:0,forces:[],couples:[],dists:[]};
   const cl=x=>Math.max(0,Math.min(L,x));
@@ -335,7 +338,7 @@ function solveBeam(){
     for(let i=0;i<4;i++)for(let j=0;j<4;j++)K[o+i][o+j]+=k[i][j]/l3;
     for(const d of dists){if(xs[e]<d.a-1e-9||xs[e+1]>d.b+1e-9)continue;const q=x=>d.q1+(d.q2-d.q1)*(x-d.a)/(d.b-d.a),w1=q(xs[e]),w2=q(xs[e+1]);
       F[o]-=(7*w1+3*w2)*l/20;F[o+1]-=(3*w1+2*w2)*l2/60;F[o+2]-=(3*w1+7*w2)*l/20;F[o+3]+=(2*w1+3*w2)*l2/60}}
-  for(const ld of B.loads){if(ld.type==='point')F[2*at(cl(ld.x))]-=ld.P;else if(ld.type==='moment')F[2*at(cl(ld.x))+1]+=ld.M}
+  for(const ld of B.loads){if(ld.type==='point')F[2*at(cl(ld.x))]-=pV(ld);else if(ld.type==='moment')F[2*at(cl(ld.x))+1]+=ld.M}
   for(const s of B.sups){const i=at(cl(s.x));fixed[2*i]=true;if(s.type==='fixed')fixed[2*i+1]=true}
   const free=[];for(let i=0;i<nd;i++)if(!fixed[i])free.push(i);
   const u=new Array(nd).fill(0);
@@ -346,7 +349,16 @@ function solveBeam(){
   const done=new Set();
   for(const s of supsSorted()){const i=at(cl(s.x));if(done.has(i)){res.R.set(s.id,{y:0,m:0,x:cl(s.x)});continue}done.add(i);
     let ry=r(2*i),rm=fixed[2*i+1]?r(2*i+1):0;if(Math.abs(ry)<tol)ry=0;if(Math.abs(rm)<tol)rm=0;res.R.set(s.id,{y:ry,m:rm,x:cl(s.x)})}
-  res.forces=[...[...res.R.values()].map(R=>({x:R.x,F:R.y})),...B.loads.filter(l=>l.type==='point').map(l=>({x:cl(l.x),F:-l.P}))];
+  res.forces=[...[...res.R.values()].map(R=>({x:R.x,F:R.y})),...B.loads.filter(l=>l.type==='point').map(l=>({x:cl(l.x),F:-pV(l)}))];
+  // esfuerzo axil: barra 1D con EA constante, sujeta en horizontal por los apoyos fijos y los empotramientos
+  {const H=new Array(nn).fill(0);for(const l of B.loads)if(l.type==='point')H[at(cl(l.x))]+=pH(l);const hs=[...new Set(B.sups.filter(s=>s.type!=='roller').map(s=>at(cl(s.x))))];
+    res.hload=H.some(h=>h);res.hfree=!hs.length;res.Hx=new Map();
+    if(hs.length&&res.hload){const fr=[];for(let i=0;i<nn;i++)if(!hs.includes(i))fr.push(i);const Ka=zeros(nn);
+      for(let e=0;e<nn-1;e++){const k=1/(xs[e+1]-xs[e]);Ka[e][e]+=k;Ka[e+1][e+1]+=k;Ka[e][e+1]-=k;Ka[e+1][e]-=k}
+      const ua=new Array(nn).fill(0);if(fr.length){const x=gauss(fr.map(i=>fr.map(j=>Ka[i][j])),fr.map(i=>H[i]));if(x)fr.forEach((i,k)=>ua[i]=x[k])}
+      for(const i of hs){let rx=-H[i];for(let j=0;j<nn;j++)rx+=Ka[i][j]*ua[j];if(Math.abs(rx)<tol)rx=0;res.Hx.set(i,rx)}}
+    const hx=[];for(const[i,v]of res.Hx)hx.push({x:xs[i],F:v});for(let i=0;i<nn;i++)if(H[i])hx.push({x:xs[i],F:H[i]});res.hforces=hx}
+  {const used=new Set();for(const s of supsSorted()){const R0=res.R.get(s.id);if(!R0)continue;const i=at(cl(s.x));R0.h=0;if(s.type!=='roller'&&res.Hx.has(i)&&!used.has(i)){used.add(i);R0.h=res.Hx.get(i)}}}
   res.couples=[...[...res.R.values()].filter(R=>R.m).map(R=>({x:R.x,C:R.m})),...B.loads.filter(l=>l.type==='moment').map(l=>({x:cl(l.x),C:l.M}))];
   res.dists=dists;res.tol=tol;res.ok=true;
   // puntos clave y extremos
@@ -363,6 +375,7 @@ function distInt(d,x){if(x<=d.a)return{W:0,Mx:0};const e=Math.min(x,d.b),len=e-d
   const W=d.q1*len+k*len*len/2;return{W,Mx:(x-d.a)*W-(d.q1*len*len/2+k*len*len*len/3)}}
 // cortante (positivo si la resultante de lo que hay a la izquierda sube) y flector (positivo si la viga se curva hacia arriba: fibra inferior traccionada)
 function Vx(R,x,right){let v=0;for(const f of R.forces)if(f.x<x-1e-12||(right&&f.x<=x+1e-12))v+=f.F;for(const d of R.dists)v-=distInt(d,x).W;return Math.abs(v)<R.tol?0:v}
+function Nx(R,x,right){let n=0;for(const f of R.hforces||[])if(f.x<x-1e-12||(right&&f.x<=x+1e-12))n-=f.F;return Math.abs(n)<R.tol?0:n}
 function Mx(R,x,right){let m=0;const on=p=>p<x-1e-12||(right&&p<=x+1e-12);for(const f of R.forces)if(on(f.x))m+=f.F*(x-f.x);for(const c of R.couples)if(on(c.x))m-=c.C;for(const d of R.dists)m-=distInt(d,x).Mx;return Math.abs(m)<R.tol?0:m}
 
 /* ---------- ejemplos ---------- */
@@ -550,7 +563,16 @@ function drawBeam(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),m
     tag(supName(s),X,bot+(s.type==='fixed'?34:40),mute,'center',13,false)}
   // cargas puntuales y momentos
   for(const l of B.loads){const on=sel&&sel.t==='load'&&sel.id===l.id,col=on?out:load;
-    if(l.type==='point'){const X=g.sx(l.x);if(l.P>=0)arrow(X,top-70,X,top-1,col,3,12);else arrow(X,top-1,X,top-70,col,3,12);tag(fk(Math.abs(l.P))+' '+uF()+'',X,top-82,col)}
+    if(l.type==='point'){const X=g.sx(l.x),a=pAng(l)*DEG,ux=-Math.cos(a),uy=-Math.sin(a),Y=top-1;// u: de la viga hacia la cola de la flecha
+      if(l.P>=0)arrow(X+ux*70,Y+uy*70,X,Y,col,3,12);else arrow(X,Y,X+ux*70,Y+uy*70,col,3,12);tag(fk(Math.abs(l.P))+' '+uF()+'',X+ux*94,Y+uy*94,col)
+      if(on){ctx.strokeStyle=col;ctx.lineWidth=2;ctx.fillStyle=css('--card');ctx.beginPath();ctx.arc(X+ux*70,Y+uy*70,6,0,TAU);ctx.fill();ctx.stroke()}// asa para girarla
+      const deg=pAng(l);if(on||Math.abs(deg-90)>0.05){// ángulo con la viga, en el lado de la cola
+        const left=deg<=90,th=left?deg:180-deg,r=44;
+        ctx.setLineDash([4,4]);ctx.strokeStyle=mute;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(X,Y);ctx.lineTo(X+(left?-1:1)*(r+16),Y);ctx.stroke();ctx.setLineDash([]);
+        let au=Math.atan2(uy,ux);if(left&&au>0)au-=TAU;if(!left&&au>0)au=0;const a0=left?-Math.PI:au,a1=left?au:0;
+        if(th>0.05){ctx.strokeStyle=out;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(X,Y,r,a0,a1,false);ctx.stroke()}
+        const am=(a0+a1)/2;const t=Math.abs(th-Math.round(th))<0.05?nf(Math.round(th),0):nf(th,1);
+        tag(t+'°',X+Math.cos(am)*(r+18)+(th<12?(left?-16:16):0),Y+Math.sin(am)*(r+18)-(th<12?10:0),out,'center',16)}}
     else if(l.type==='moment'){const X=g.sx(l.x),r=20,ccw=l.M>=0;ctx.strokeStyle=col;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(X,yb,r,Math.PI*0.75,Math.PI*2.25);ctx.stroke();
       const ea=ccw?Math.PI*0.75:Math.PI*2.25,ex=X+r*Math.cos(ea),ey=yb+r*Math.sin(ea),tx=ccw?Math.sin(ea):-Math.sin(ea),ty=ccw?-Math.cos(ea):Math.cos(ea);
       ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(ex+tx*10,ey+ty*10);ctx.lineTo(ex-ty*6,ey+tx*6);ctx.lineTo(ex+ty*6,ey-tx*6);ctx.closePath();ctx.fill();
@@ -558,7 +580,8 @@ function drawBeam(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),m
   // reacciones
   if(R.ok&&showVals)for(const s of B.sups){const r=R.R.get(s.id);if(!r)continue;const X=g.sx(s.x),y0=bot+50,y1=y0+38;
     if(r.y){if(r.y>0)arrow(X,y1,X,y0,reac,2.5);else arrow(X,y0,X,y1,reac,2.5);tag((r.y>0?'↑ ':'↓ ')+fk(Math.abs(r.y))+' '+uF()+'',X,y1+12,reac)}
-    if(r.m)tag('M = '+fk(Math.abs(r.m))+' '+uM()+' '+(r.m>0?'↺':'↻'),X+(s.x>L/2?-10:10),y0+14,reac,s.x>L/2?'right':'left')}
+    if(r.m)tag('M = '+fk(Math.abs(r.m))+' '+uM()+' '+(r.m>0?'↺':'↻'),X+(s.x>L/2?-10:10),y0+14,reac,s.x>L/2?'right':'left')
+    if(r.h){const sd=s.x>L/2?-1:1,yy=bot+30,xa=X+sd*26,xb=xa+sd*44;if(r.h*sd>0)arrow(xa,yy,xb,yy,reac,2.5);else arrow(xb,yy,xa,yy,reac,2.5);tag((r.h>0?'→ ':'← ')+fk(Math.abs(r.h))+' '+uF(),xb+sd*6,yy,reac,sd>0?'left':'right')}}
   // cotas
   const yd=g.h1-16;ctx.strokeStyle=mute;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0,yd);ctx.lineTo(x1,yd);for(const x of keys){const X=g.sx(x);ctx.moveTo(X,yd-5);ctx.lineTo(X,yd+5)}ctx.stroke();
   for(let i=0;i<keys.length-1;i++){const a=keys[i],b=keys[i+1],w=g.sx(b)-g.sx(a);if(w>34)tag(nm(b-a)+' m',(g.sx(a)+g.sx(b))/2,yd-9,mute,'center',12)}
@@ -625,12 +648,14 @@ function readBeam(){const R=RB;let lbl='Momento flector máximo',big='—',mini=
   else{const m=Math.abs(R.Mmax.v)>=Math.abs(R.Mmin.v)?R.Mmax:R.Mmin;big=fk(m.v)+'<small> '+uM()+'</small>';mini=fk(m.v)+' '+uM()+'';cls=m.v<0?'c':'';lbl='Momento flector máximo, en x = '+nm(m.x)+' m';
     const clsT=R.deg===0?'Isostática':R.deg>0?'Hiperestática de grado '+R.deg:'Isostática para cargas verticales';
     facts=[['Clasificación',clsT]];
-    for(const s of supsSorted()){const r=R.R.get(s.id);if(!r)continue;facts.push([`Reacción en ${supName(s)} (x = ${nm(s.x)} m)`,`<span class="r">${fk(r.y)} ${uF()}${s.type==='fixed'?' · M = '+fk(r.m)+' '+uM()+'':''}</span>`])}
+    for(const s of supsSorted()){const r=R.R.get(s.id);if(!r)continue;facts.push([`Reacción en ${supName(s)} (x = ${nm(s.x)} m)`,`<span class="r">${r.h?'Rx = '+fk(r.h)+' · Ry = ':''}${fk(r.y)} ${uF()}${s.type==='fixed'?' · M = '+fk(r.m)+' '+uM()+'':''}</span>`])}
+    if(R.hload&&!R.hfree){let nm2=0,xm=0;for(const x of R.xs)for(const rt of[false,true]){const v=Nx(R,x,rt);if(Math.abs(v)>Math.abs(nm2)){nm2=v;xm=x}}facts.push(['Axil máximo',`${fk(nm2)} ${uF()} (${nm2>0?'tracción':nm2<0?'compresión':'—'})`])}
     facts.push(['Cortante máximo',`${fk(R.Vmax.v)} ${uF()} (x = ${nm(R.Vmax.x)} m)`]);
     if(R.Mmax.v>0&&R.Mmin.v<0)facts.push(['Flector positivo máx.',`${fk(R.Mmax.v)} ${uM()} (x = ${nm(R.Mmax.x)} m)`],['Flector negativo máx.',`${fk(R.Mmin.v)} ${uM()} (x = ${nm(R.Mmin.x)} m)`]);
-    let tot=0;for(const l of B.loads){if(l.type==='point')tot+=l.P;else if(l.type==='dist')tot+=(l.q1+l.q2)/2*Math.abs(l.b-l.a)}facts.push(['Carga vertical total',fk(tot)+' '+uF()+'']);
+    let tot=0;for(const l of B.loads){if(l.type==='point')tot+=pV(l);else if(l.type==='dist')tot+=(l.q1+l.q2)/2*Math.abs(l.b-l.a)}facts.push(['Carga vertical total',fk(tot)+' '+uF()+'']);
     chain='Reacciones positivas hacia arriba; momentos positivos en sentido antihorario (↺). Cortante positivo si lo que hay a la izquierda empuja hacia arriba; flector positivo si la viga se curva hacia arriba (tracciona la cara inferior).'+(R.deg>0?' Al ser hiperestática, se supone una viga de sección y material constantes (EI constante).':'');
-    if(R.deg<0)w='Solo hay apoyos móviles: la viga podría deslizar en horizontal. Con cargas verticales se puede calcular, pero conviene que uno de los apoyos sea fijo.'}
+    if(R.hload&&R.hfree)w='Hay cargas inclinadas y ningún apoyo fijo ni empotramiento: nada sujeta la viga en horizontal y deslizaría. Cambia un apoyo móvil por uno fijo.';
+    else if(R.deg<0)w='Solo hay apoyos móviles: la viga podría deslizar en horizontal. Con cargas verticales se puede calcular, pero conviene que uno de los apoyos sea fijo.'}
   return{lbl,big,mini,cls,facts,chain,w}}
 function readout(){const o=mode==='truss'?readTruss():readBeam();$('rdLbl').textContent=o.lbl;$('rdBig').innerHTML=o.big;$('rdBig').className='big '+o.cls;$('rdMini').textContent=o.mini;
   $('facts').innerHTML=dl(o.facts);$('chain').innerHTML=o.chain;warn(o.w)}
@@ -640,14 +665,14 @@ function table(){const tb=$('tb');let h='',head='';
       h+=`<tr data-t="bar" data-id="${b.id}" class="${on?'on':''}"><td>${barName(b)}</td><td>${nodeName(p)}–${nodeName(q)}</td><td class="n">${nm(Math.hypot(q.x-p.x,q.y-p.y))}</td><td class="n">${N==null?'—':fk(N)}</td><td>${N==null?'—':N>0?'<span class="t">Tracción</span>':N<0?'<span class="c">Compresión</span>':'Sin esfuerzo'}</td>`+
         (rs?(S?`<td class="n">${nf(S.sig,1)}</td><td class="n">${fk(S.ncr)}</td><td class="n">${nf(S.u*100,0)} %</td><td>${S.fail?'<span class="c">✕ '+FAILN[S.md]+'</span>':N?'<span class="r">Aguanta</span>':'—'}</td>`:'<td></td><td></td><td></td><td>—</td>'):'')+'</tr>'}
     if(!h)h=`<tr><td colspan="${rs?9:5}" class="empty">Aún no hay barras.</td></tr>`}
-  else{$('tblTitle').textContent='Esfuerzos en los puntos clave';head='<tr><th>x (m)</th><th>Qué hay</th><th>V izquierda ('+uF()+')</th><th>V derecha ('+uF()+')</th><th>M ('+uM()+')</th></tr>';
+  else{$('tblTitle').textContent='Esfuerzos en los puntos clave';head='<tr><th>x (m)</th><th>Qué hay</th><th>V izquierda ('+uF()+')</th><th>V derecha ('+uF()+')</th><th>M ('+uM()+')</th>'+(RB.ok&&RB.hload&&!RB.hfree?'<th>N ('+uF()+')</th>':'')+'</tr>';
     if(RB.ok){const what=x=>{const w=[];for(const s of B.sups)if(Math.abs(s.x-x)<1e-9)w.push(SUPN[s.type]+' '+supName(s));
-        for(const l of B.loads){if(l.type==='point'&&Math.abs(l.x-x)<1e-9)w.push('Carga '+fk(l.P)+' '+uF()+'');if(l.type==='moment'&&Math.abs(l.x-x)<1e-9)w.push('Momento '+fk(l.M)+' '+uM()+'');
+        for(const l of B.loads){if(l.type==='point'&&Math.abs(l.x-x)<1e-9)w.push('Carga '+fk(l.P)+' '+uF()+(Math.abs(pAng(l)-90)>0.05?' a '+nf(pAng(l),1)+'°':''));if(l.type==='moment'&&Math.abs(l.x-x)<1e-9)w.push('Momento '+fk(l.M)+' '+uM()+'');
           if(l.type==='dist'){const a=Math.min(l.a,l.b),b=Math.max(l.a,l.b);if(Math.abs(a-x)<1e-9)w.push('Empieza repartida');if(Math.abs(b-x)<1e-9)w.push('Acaba repartida')}}
         if(!w.length)w.push(x===0?'Extremo izquierdo':'Extremo derecho');return w.join(', ')};
-      const rows=RB.pts.map(p=>({x:p.x,w:what(p.x),vl:p.x>0?p.vl:null,vr:p.x<B.L?p.vr:null,m:Math.abs(p.ml-p.m)>RB.tol?fk(p.ml)+' / '+fk(p.m):fk(p.m)}));
-      for(const e of[RB.Mmax,RB.Mmin])if(e.v&&!RB.pts.some(p=>Math.abs(p.x-e.x)<1e-6))rows.push({x:e.x,w:'<b>Flector '+(e.v>0?'máximo':'mínimo')+'</b> (V = 0)',vl:0,vr:0,m:'<b>'+fk(e.v)+'</b>'});
-      rows.sort((a,b)=>a.x-b.x);for(const r of rows)h+=`<tr><td class="n">${nm(r.x)}</td><td>${r.w}</td><td class="n">${r.vl==null?'':fk(r.vl)}</td><td class="n">${r.vr==null?'':fk(r.vr)}</td><td class="n">${r.m}</td></tr>`}
+      const rows=RB.pts.map(p=>({x:p.x,w:what(p.x),vl:p.x>0?p.vl:null,vr:p.x<B.L?p.vr:null,m:Math.abs(p.ml-p.m)>RB.tol?fk(p.ml)+' / '+fk(p.m):fk(p.m),n:(()=>{const a=Nx(RB,p.x,false),b=Nx(RB,p.x,true);return p.x>0&&p.x<B.L&&Math.abs(a-b)>RB.tol?fk(a)+' / '+fk(b):fk(p.x>0?a:b)})()}));
+      for(const e of[RB.Mmax,RB.Mmin])if(e.v&&!RB.pts.some(p=>Math.abs(p.x-e.x)<1e-6))rows.push({x:e.x,w:'<b>Flector '+(e.v>0?'máximo':'mínimo')+'</b> (V = 0)',vl:0,vr:0,m:'<b>'+fk(e.v)+'</b>',n:fk(Nx(RB,e.x,true))});
+      rows.sort((a,b)=>a.x-b.x);for(const r of rows)h+=`<tr><td class="n">${nm(r.x)}</td><td>${r.w}</td><td class="n">${r.vl==null?'':fk(r.vl)}</td><td class="n">${r.vr==null?'':fk(r.vr)}</td><td class="n">${r.m}</td>${RB.hload&&!RB.hfree?`<td class="n">${r.n}</td>`:''}</tr>`}
     else h='<tr><td colspan="5" class="empty">La viga no se puede calcular todavía.</td></tr>'}
   $('th').innerHTML=head;tb.innerHTML=h}
 $('tb').onclick=e=>{const tr=e.target.closest('tr[data-t]');if(!tr)return;sel={t:tr.dataset.t,id:+tr.dataset.id};changed(false)};
@@ -676,7 +701,9 @@ function selPanel(force){const o=selObj();if(sel&&!o)sel=null;const key=mode+(se
   else if(sel.t==='sup'){t=SUPN[o.type]+' '+supName(o);
     h=`<div class="row seg" role="group" aria-label="Tipo de apoyo"><button data-type="pin">▲ Fijo</button><button data-type="roller">◓ Móvil</button><button data-type="fixed">▮ Empotr.</button></div>
     <div class="grid2">${fld('Posición x (m)','x',o.x,bSnap())}</div><div class="info" id="selInfo"></div>${del}`}
-  else if(o.type==='point'){t='Carga puntual';h=`<div class="grid2">${fld('Valor ('+uF()+', + hacia abajo)','P',o.P,'1')}${fld('Posición x (m)','x',o.x,bSnap())}</div>${useg()}${del}`}
+  else if(o.type==='point'){t='Carga puntual';h=`<div class="grid2">${fld('Valor ('+uF()+', + hacia abajo)','P',o.P,'1')}${fld('Posición x (m)','x',o.x,bSnap())}${fld('Ángulo con la viga (°)','ang',pAng(o),'5','min="0" max="180"')}</div>
+    <div class="row seg" role="group" aria-label="Inclinación rápida"><button data-pang="45" title="Inclinada 45°, empuja hacia la derecha">↘ 45°</button><button data-pang="90" title="Perpendicular a la viga">↓ 90°</button><button data-pang="135" title="Inclinada 45°, empuja hacia la izquierda">↙ 45°</button></div>
+    <p class="empty" style="margin-top:4px">90° es perpendicular a la viga. Para inclinarla también puedes arrastrar el círculo de la cola de la flecha en el lienzo.</p><div class="info" id="selInfo"></div>${useg()}${del}`}
   else if(o.type==='dist'){t='Carga repartida';h=`<div class="grid2">${fld('Desde x (m)','a',o.a,bSnap())}${fld('Hasta x (m)','b',o.b,bSnap())}${fld('q al inicio ('+uQ()+')','q1',o.q1,'0.5')}${fld('q al final ('+uQ()+')','q2',o.q2,'0.5')}</div>${useg()}
     <div class="row seg" role="group" aria-label="Forma"><button data-shape="u" title="La misma q en toda la carga">Uniforme</button><button data-shape="up" title="De 0 a q">Triangular ◢</button><button data-shape="dn" title="De q a 0">Triangular ◣</button></div>
     <div class="info" id="selInfo"></div>${del}`}
@@ -686,9 +713,10 @@ function selPanel(force){const o=selObj();if(sel&&!o)sel=null;const key=mode+(se
 function syncSel(all){const o=selObj(),body=$('selBody');if(!o)return;
   for(const el of body.querySelectorAll('[data-f]')){if(!all&&el===document.activeElement)continue;const f=el.dataset.f;let v;
     if(f==='bl'||f==='ba'){const p=nodeById(o.a),q=nodeById(o.b);if(!p||!q)continue;v=f==='bl'?Math.hypot(q.x-p.x,q.y-p.y):(Math.atan2(q.y-p.y,q.x-p.x)/DEG+360)%360}
-    else if(f==='sup')v=o.sup||'';else if(f==='fm')v=(o.F?o.F.m:0)*UF();else if(f==='fa')v=o.F?o.F.a:270;else if(f==='Mabs')v=Math.abs(o.M)*UF();else if(['P','q1','q2'].includes(f))v=o[f]*UF();else v=o[f];
+    else if(f==='sup')v=o.sup||'';else if(f==='fm')v=(o.F?o.F.m:0)*UF();else if(f==='fa')v=o.F?o.F.a:270;else if(f==='Mabs')v=Math.abs(o.M)*UF();else if(['P','q1','q2'].includes(f))v=o[f]*UF();else if(f==='ang')v=pAng(o);else v=o[f];
     el.value=typeof v==='number'?+v.toFixed(4):v}
   for(const b of body.querySelectorAll('[data-type]'))b.setAttribute('aria-pressed',b.dataset.type===o.type);
+  for(const b of body.querySelectorAll('[data-pang]'))b.setAttribute('aria-pressed',Math.abs(pAng(o)-b.dataset.pang)<1e-9);
   for(const b of body.querySelectorAll('[data-sense]'))b.setAttribute('aria-pressed',(+b.dataset.sense>0)===(o.M>=0));
   for(const b of body.querySelectorAll('[data-dir]'))b.setAttribute('aria-pressed',!!(o.F&&o.F.m&&Math.abs(((o.F.a-b.dataset.dir)%360+360)%360)<1e-9));
   for(const b of body.querySelectorAll('[data-shape]')){const s=b.dataset.shape;b.setAttribute('aria-pressed',s==='u'?o.q1===o.q2:s==='up'?!o.q1&&o.q2>0:!o.q2&&o.q1>0)}
@@ -700,6 +728,7 @@ function syncSel(all){const o=selObj(),body=$('selBody');if(!o)return;
     const S=MAT.on&&RT.S?RT.S.get(o.id):null;
     if(S)h+=`<br>Tensión: <b>σ = ${nf(S.sig,1)} MPa</b> · carga crítica de pandeo: <b>${fk(S.ncr)} ${uF()}</b><br>Aprovechamiento: <b class="${S.fail?'c':'r'}">${nf(S.u*100,0)} %${S.fail?' — '+FAILN[S.md]:''}</b>`}
   else if(sel.t==='sup'){const r=RB.ok&&RB.R.get(o.id);if(r)h=`Reacción: <b class="r">${fk(r.y)} ${uF()}${o.type==='fixed'?' · M = '+fk(r.m)+' '+uM()+'':''}</b>`}
+  else if(sel.t==='load'&&o.type==='point'&&Math.abs(pAng(o)-90)>0.05){const v=pV(o),hh=pH(o);h=`Componentes: <b>${fk(Math.abs(v))} ${uF()} ${v>=0?'↓':'↑'}</b> y <b>${fk(Math.abs(hh))} ${uF()} ${hh>=0?'→':'←'}</b>`}
   else if(sel.t==='load'&&o.type==='dist'){h=`Resultante: <b>${fk((o.q1+o.q2)/2*Math.abs(o.b-o.a))} ${uF()}</b>`}
   info.innerHTML=h}
 let editSnap=false;
@@ -714,7 +743,7 @@ $('selBody').addEventListener('input',e=>{const el=e.target,f=el.dataset.f,o=sel
     else if(f==='bl'||f==='ba'){const p=nodeById(o.a),q=nodeById(o.b);if(!p||!q)return;let L=Math.hypot(q.x-p.x,q.y-p.y),a=Math.atan2(q.y-p.y,q.x-p.x);
       if(f==='bl')L=Math.max(0.01,Math.min(1e4,v));else a=v*DEG;q.x=p.x+L*Math.cos(a);q.y=p.y+L*Math.sin(a);for(const k of['x','y'])if(Math.abs(q[k]-Math.round(q[k]*1e6)/1e6)<1e-9)q[k]=Math.round(q[k]*1e6)/1e6}}
   else{const L=B.L,cl=x=>Math.max(0,Math.min(L,x));
-    if(f==='x')o.x=cl(v);else if(f==='a')o.a=cl(v);else if(f==='b')o.b=cl(v);else if(f==='Mabs')o.M=(o.M<0?-1:1)*Math.abs(v);else if(['P','q1','q2'].includes(f))o[f]=Math.max(-1e6,Math.min(1e6,v))}
+    if(f==='x')o.x=cl(v);else if(f==='a')o.a=cl(v);else if(f==='b')o.b=cl(v);else if(f==='Mabs')o.M=(o.M<0?-1:1)*Math.abs(v);else if(['P','q1','q2'].includes(f))o[f]=Math.max(-1e6,Math.min(1e6,v));else if(f==='ang')o.ang=Math.max(0,Math.min(180,v))}
   changed(false)});
 $('selBody').addEventListener('change',e=>{const o=selObj();if(o&&e.target.dataset.f==='text'&&!o.text.trim()){delSel()}});
 $('selBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const o=selObj();if(!o)return;
@@ -722,6 +751,7 @@ $('selBody').addEventListener('click',e=>{const b=e.target.closest('button');if(
   if(b.dataset.dir!=null){o.F={m:o.F&&o.F.m?o.F.m:10,a:+b.dataset.dir}}
   else if(b.dataset.type)o.type=b.dataset.type;
   else if(b.dataset.sense)o.M=Math.abs(o.M)*+b.dataset.sense;
+  else if(b.dataset.pang)o.ang=+b.dataset.pang;
   else if(b.dataset.shape){const q=Math.max(Math.abs(o.q1),Math.abs(o.q2))||5;if(b.dataset.shape==='u'){o.q1=o.q2=q}else if(b.dataset.shape==='up'){o.q1=0;o.q2=q}else{o.q1=q;o.q2=0}}
   changed(true)});
 // Parte una barra en dos con un nudo nuevo a la distancia d (m) de su nudo inicial; la primera mitad conserva el número.
@@ -817,7 +847,8 @@ const barLen=b=>{const p=nodeById(b.a),q=nodeById(b.b);return p&&q?Math.hypot(q.
 function hitBar(sx,sy){let best=null,bd=9;for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const d=segD(sx,sy,toS(p),toS(q));if(d<bd){bd=d;best=b}}return best}
 function hitLabel(sx,sy){ctx.font='600 15px Barlow,system-ui,sans-serif';const L=curLabels();for(let i=L.length-1;i>=0;i--){const l=L[i],p=labPos(l),w=ctx.measureText(l.text).width+14;if(Math.abs(sx-p.x)<=w/2&&Math.abs(sy-p.y)<=14)return l}return null}
 function hitBeam(sx,sy){const g=bg(),top=g.yb-7;
-  for(const l of[...B.loads].reverse()){if(l.type==='point'){const X=g.sx(l.x);if(Math.abs(sx-X)<12&&sy>top-92&&sy<top+4)return{o:l,t:'load'}}
+  for(const l of[...B.loads].reverse()){if(l.type==='point'){const X=g.sx(l.x),a=pAng(l)*DEG,ux=-Math.cos(a),uy=-Math.sin(a),Y=top-1,tx=X+ux*70,ty=Y+uy*70;
+      if(Math.hypot(sx-tx,sy-ty)<16)return{o:l,t:'load',end:'rot'};if(segD(sx,sy,{x:X,y:Y},{x:X+ux*92,y:Y+uy*92})<12)return{o:l,t:'load'}}
     else if(l.type==='moment'){const X=g.sx(l.x);if(Math.hypot(sx-X,sy-g.yb)<30)return{o:l,t:'load'}}}
   for(const s of B.sups){const X=g.sx(s.x);if(Math.abs(sx-X)<20&&sy>g.yb-30&&sy<g.yb+42)return{o:s,t:'sup'}}
   let qm=0;for(const l of B.loads)if(l.type==='dist')qm=Math.max(qm,Math.abs(l.q1),Math.abs(l.q2));
@@ -851,6 +882,9 @@ cv.addEventListener('pointermove',e=>{const p=pos(e);if(mode==='truss'){hover=to
   if(d.k==='bar'){pv.b=snapPt(toW(p.x,p.y),e.shiftKey);dirty=true;return}
   if(d.k==='force'){const dx=p.x-d.sx,dy=p.y-d.sy;if(Math.hypot(dx,dy)<14)return;d.moved=true;const a=Math.atan2(-dy,dx)/DEG;// la fuerza apunta en el sentido en que se arrastra
     let ang=Math.round(((a%360)+360)%360/15)*15%360;d.n.F={m:d.n.F.m,a:ang};changed(false);return}
+  if(d.k==='bitem'&&d.end==='rot'){if(!d.moved&&Math.hypot(p.x-d.sx,p.y-d.sy)<3)return;if(!d.moved){snapshot();d.moved=true}cv.classList.add('dragging');
+    const g=bg(),X=g.sx(d.o.x),Y=g.yb-8;let a=Math.atan2(-(p.y-Y),-(p.x-X))/DEG;// la cola de la flecha sigue al puntero
+    if(p.y>Y)a=p.x<X?0:180;a=Math.max(0,Math.min(180,a));if(!e.shiftKey)a=Math.round(a/5)*5;d.o.ang=Math.round(a*10)/10;changed(false);return}
   if(d.k==='bitem'||d.k==='blab'){if(!d.moved&&Math.abs(p.x-d.sx)<3&&(d.k==='bitem'||Math.abs(p.y-d.sy)<3))return;if(!d.moved){snapshot();d.moved=true}cv.classList.add('dragging');
     const g=bg();if(d.k==='blab'){d.o.x=Math.max(0,Math.min(B.L,d.ox+(p.x-d.sx)/g.w*B.L));d.o.y=Math.max(0.03,Math.min(0.97,d.oy+(p.y-d.sy)/ch));dirty=true;return}
     const s=bSnap(),dx=g.toX(p.x)-d.x0,cl=x=>Math.max(0,Math.min(B.L,Math.round(x/s)*s)),o=d.o,or=d.orig;
@@ -956,7 +990,7 @@ function parseDesign(txt){let o;try{o=JSON.parse(txt)}catch(e){throw Error('El f
   const cl=x=>Math.max(0,Math.min(b.L,x));
   b.sups=arr(be.sups,'apoyos incorrectos').map((s,i)=>{if(!s||!['pin','roller','fixed'].includes(s.type)||!num(s.x))no('apoyo incorrecto');return{id:id(s.id,i),type:s.type,x:cl(s.x)}});
   b.loads=arr(be.loads,'cargas incorrectas').map((l,i)=>{const k=id(l&&l.id,i+1000);if(!l)no('carga incorrecta');
-    if(l.type==='point'&&num(l.x)&&num(l.P))return{id:k,type:'point',x:cl(l.x),P:l.P};if(l.type==='moment'&&num(l.x)&&num(l.M))return{id:k,type:'moment',x:cl(l.x),M:l.M};
+    if(l.type==='point'&&num(l.x)&&num(l.P)){const o={id:k,type:'point',x:cl(l.x),P:l.P};if(num(l.ang)&&l.ang>=0&&l.ang<=180&&l.ang!==90)o.ang=l.ang;return o}if(l.type==='moment'&&num(l.x)&&num(l.M))return{id:k,type:'moment',x:cl(l.x),M:l.M};
     if(l.type==='dist'&&num(l.a)&&num(l.b)&&num(l.q1)&&num(l.q2))return{id:k,type:'dist',a:cl(l.a),b:cl(l.b),q1:l.q1,q2:l.q2};no('carga incorrecta')});
   const bid=new Set([...b.sups,...b.loads].map(x=>x.id));if(bid.size!==b.sups.length+b.loads.length)no('apoyos o cargas repetidos');
   b.labels=arr(be.labels,'etiquetas incorrectas').filter(l=>l&&num(l.x)&&num(l.y)&&txt80(l.text).trim()).map((l,i)=>({id:id(l.id,i),text:txt80(l.text),x:cl(l.x),y:Math.max(0,Math.min(1,l.y))}));
