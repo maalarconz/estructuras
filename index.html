@@ -483,20 +483,19 @@ function drawTruss(moving){const ink=css('--ink'),mute=css('--mute'),out=css('--
   if(!moving){const act=new Map();// nudo -> barras cuyo ángulo se muestra en él
     const dn=drag&&drag.k==='node'&&drag.moved?drag.n:sel&&sel.t==='node'?nodeById(sel.id):null;
     if(dn)act.set(dn.id,T.bars.filter(b=>b.a===dn.id||b.b===dn.id));
-    if(drag&&drag.k==='barmv'&&drag.moved){const b=T.bars.find(b=>(nodeById(b.a)===drag.P&&nodeById(b.b)===drag.Q));if(b&&!act.has(b.a))act.set(b.a,[b])}
-    else if(sel&&sel.t==='bar'){const b=T.bars.find(b=>b.id===sel.id);if(b){const p=nodeById(b.a),q=nodeById(b.b);// se mide en el extremo de más a la izquierda (o el de abajo)
-      const k=p&&q&&(p.x<q.x-1e-9||(Math.abs(p.x-q.x)<1e-9&&p.y<q.y))?b.a:b.b;if(!act.has(k))act.set(k,[b])}}
+    if(drag&&drag.k==='barmv'&&drag.moved){const b=T.bars.find(b=>(nodeById(b.a)===drag.P&&nodeById(b.b)===drag.Q));if(b){for(const k of[b.a,b.b])if(!act.has(k))act.set(k,[b])}}
+    else if(sel&&sel.t==='bar'){const b=T.bars.find(b=>b.id===sel.id);if(b)for(const k of[b.a,b.b])if(!act.has(k))act.set(k,[b])}// en los dos extremos
     for(const[id,bars]of act){const n=nodeById(id);if(!n)continue;const P=toS(n),side={1:0,'-1':0};
       const list=bars.map(b=>{const o=nodeById(b.a===id?b.b:b.a);if(!o)return null;const vx=o.x-n.x,vy=o.y-n.y,L=Math.hypot(vx,vy);if(L<1e-9)return null;
         const sx=Math.abs(vx)<1e-9?1:Math.sign(vx),th=Math.atan2(Math.abs(vy),Math.abs(vx))/DEG;return th<0.05?null:{b,sx,vx,vy,th}}).filter(Boolean).sort((a,b)=>a.th-b.th);
-      for(const it of list){const k=side[it.sx]++,r=52+k*22,a0=it.sx>0?0:Math.PI,a1=Math.atan2(-it.vy,it.vx);
+      for(const it of list){const k=side[it.sx]++,r=64+k*26,a0=it.sx>0?0:Math.PI,a1=Math.atan2(-it.vy,it.vx);
         // referencia horizontal
-        ctx.setLineDash([4,4]);ctx.strokeStyle=mute;ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(P.x,P.y);ctx.lineTo(P.x+it.sx*(r+14),P.y);ctx.stroke();ctx.setLineDash([]);
+        ctx.setLineDash([4,4]);ctx.strokeStyle=mute;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(P.x,P.y);ctx.lineTo(P.x+it.sx*(r+16),P.y);ctx.stroke();ctx.setLineDash([]);
         if(it.th>0.05){const ccw=(it.sx>0)===(it.vy<0);// en pantalla, el arco va del eje horizontal a la barra
-          ctx.strokeStyle=out;ctx.lineWidth=2;ctx.beginPath();ctx.arc(P.x,P.y,r,a0,a1,!ccw);ctx.stroke()}
-        const am=it.th>0.05?(a0+(()=>{let d=a1-a0;while(d>Math.PI)d-=TAU;while(d<-Math.PI)d+=TAU;return d})()/2):a0,rr=r+(it.th<12?10:14);
+          ctx.strokeStyle=out;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(P.x,P.y,r,a0,a1,!ccw);ctx.stroke()}
+        const am=it.th>0.05?(a0+(()=>{let d=a1-a0;while(d>Math.PI)d-=TAU;while(d<-Math.PI)d+=TAU;return d})()/2):a0,rr=r+(it.th<12?12:18);
         const t=Math.abs(it.th-Math.round(it.th))<0.05?nf(Math.round(it.th),0):nf(it.th,1);
-        tag(t+'°',P.x+Math.cos(am)*rr+(it.th<12?it.sx*14:0),P.y+Math.sin(am)*rr+(it.th<12?(it.vy>=0?-9:9):0),out,'center',13)}}}
+        tag(t+'°',P.x+Math.cos(am)*rr+(it.th<12?it.sx*18:0),P.y+Math.sin(am)*rr+(it.th<12?(it.vy>=0?-11:11):0),out,'center',16)}}}
   // apoyos
   for(const n of T.nodes){if(!n.sup)continue;const P=toS(n);ctx.save();ctx.translate(P.x,P.y);if(n.sup==='rollV')ctx.rotate(Math.PI/2);supSym(n.sup==='pin'?'pin':'roll',ink);ctx.restore()}
   // nudos
