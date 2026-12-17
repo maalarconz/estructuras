@@ -489,7 +489,7 @@ function drawTruss(moving){const ink=css('--ink'),mute=css('--mute'),out=css('--
     for(const[id,bars]of act){const n=nodeById(id);if(!n)continue;const P=toS(n),side={1:0,'-1':0};
       const list=bars.map(b=>{const o=nodeById(b.a===id?b.b:b.a);if(!o)return null;const vx=o.x-n.x,vy=o.y-n.y,L=Math.hypot(vx,vy);if(L<1e-9)return null;
         const sx=Math.abs(vx)<1e-9?1:Math.sign(vx),th=Math.atan2(Math.abs(vy),Math.abs(vx))/DEG;return th<0.05?null:{b,sx,vx,vy,th}}).filter(Boolean).sort((a,b)=>a.th-b.th);
-      for(const it of list){const k=side[it.sx]++,r=34+k*20,a0=it.sx>0?0:Math.PI,a1=Math.atan2(-it.vy,it.vx);
+      for(const it of list){const k=side[it.sx]++,r=52+k*22,a0=it.sx>0?0:Math.PI,a1=Math.atan2(-it.vy,it.vx);
         // referencia horizontal
         ctx.setLineDash([4,4]);ctx.strokeStyle=mute;ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(P.x,P.y);ctx.lineTo(P.x+it.sx*(r+14),P.y);ctx.stroke();ctx.setLineDash([]);
         if(it.th>0.05){const ccw=(it.sx>0)===(it.vy<0);// en pantalla, el arco va del eje horizontal a la barra
