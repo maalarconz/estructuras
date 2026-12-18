@@ -738,6 +738,8 @@ $('selBody').addEventListener('input',e=>{const el=e.target,f=el.dataset.f,o=sel
   if(f==='text'){o.text=el.value.slice(0,80);dirty=true;return}
   if(f==='sup'){o.sup=el.value||null;changed(false);return}
   let v=parseFloat(el.value);if(!isFinite(v))return;if(['fm','Mabs','P','q1','q2'].includes(f))v/=UF();// se guarda siempre en kN
+  // los ángulos dan la vuelta: 360° vuelve a ser 0° (y −15° pasa a 345°); el de la viga se queda entre 0 y 180
+  if(f==='fa'||f==='ba'){const w=+(((v%360)+360)%360).toFixed(4);if(w!==v){v=w;el.value=w}}else if(f==='ang'){const w=Math.max(0,Math.min(180,v));if(w!==v){v=w;el.value=w}}
   if(f==='fm'||f==='fa'){const F=o.F||{m:0,a:270};if(f==='fm')F.m=Math.max(0,Math.min(1e6,v));else F.a=((v%360)+360)%360;o.F=F}
   else if(mode==='truss'){if(f==='x'||f==='y')o[f]=Math.max(-1e4,Math.min(1e4,v));
     else if(f==='bl'||f==='ba'){const p=nodeById(o.a),q=nodeById(o.b);if(!p||!q)return;let L=Math.hypot(q.x-p.x,q.y-p.y),a=Math.atan2(q.y-p.y,q.x-p.x);
