@@ -443,6 +443,11 @@ function zoomAt(f,sx,sy){const w=toW(sx,sy);view.s=Math.max(5,Math.min(600,view.
 let bv={z:1,c:0.5};
 function bzoom(f,px){const g=bg(),x=g.toX(px),z=Math.max(0.3,Math.min(40,bv.z*f));bv.z=z;bv.c=x/B.L-(px-g.ml-g.w/2)/(g.w*z);dirty=true}
 function bfit(){bv={z:1,c:0.5};dirty=true}
+let lenTag=null;// dónde está escrita la cota «L = …» (doble clic para cambiarla)
+function lenEdit(){const t=lenTag;if(!t)return;const ed=document.createElement('input');ed.type='number';ed.step='any';ed.min='0.5';ed.max='100';ed.className='labed';ed.value=B.L;
+  ed.setAttribute('aria-label','Longitud de la viga (m)');ed.style.cssText+=`display:block;left:${Math.min(cw-60,(t.x0+t.x1)/2)}px;top:${t.y}px;width:96px`;st.appendChild(ed);ed.focus();ed.select();let done=false;
+  const fin=ok=>{if(done)return;done=true;const v=parseFloat(ed.value);ed.remove();if(!ok||!isFinite(v))return;const L=Math.max(0.5,Math.min(100,v));if(Math.abs(L-B.L)<1e-9)return;snapshot();setBeamLen(+L.toFixed(4));changed()};
+  ed.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();fin(true)}else if(e.key==='Escape'){e.preventDefault();fin(false)}e.stopPropagation()});ed.addEventListener('blur',()=>fin(true))}
 function bg(){const ml=Math.max(58,cw*0.07),mr=Math.max(76,cw*0.07),w=Math.max(10,cw-ml-mr),tb=document.querySelector('.tools').offsetHeight+10,hb=document.querySelector('.hint').offsetHeight+16,
     yb=tb+128,h1=yb+150,rest=Math.max(200,ch-hb-h1),h2=Math.round(rest*0.46);
   const k=w*bv.z/B.L,o0=ml+w/2-bv.c*w*bv.z;// zoom horizontal: bv.z aumentos, bv.c = fracción de la viga en el centro
@@ -594,9 +599,7 @@ function drawBeam(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),m
   // cotas
   const yd=g.h1-16;ctx.strokeStyle=mute;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0,yd);ctx.lineTo(x1,yd);for(const x of keys){const X=g.sx(x);ctx.moveTo(X,yd-5);ctx.lineTo(X,yd+5)}ctx.stroke();
   for(let i=0;i<keys.length-1;i++){const a=keys[i],b=keys[i+1],w=g.sx(b)-g.sx(a);if(w>34)tag(nm(b-a)+' m',(g.sx(a)+g.sx(b))/2,yd-9,mute,'center',12)}
-  tag('L = '+nm(L)+' m',x1+6,yd,ink,'left',13,false);
-  {const hx=x1+12,on=drag&&drag.k==='blen';ctx.fillStyle=on?out:css('--card');ctx.strokeStyle=out;ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(hx-9,yb-9,18,18,5);ctx.fill();ctx.stroke();
-    ctx.strokeStyle=on?css('--card'):out;ctx.lineWidth=1.8;ctx.beginPath();ctx.moveTo(hx-5,yb);ctx.lineTo(hx+5,yb);ctx.moveTo(hx-2,yb-3);ctx.lineTo(hx-5,yb);ctx.lineTo(hx-2,yb+3);ctx.moveTo(hx+2,yb-3);ctx.lineTo(hx+5,yb);ctx.lineTo(hx+2,yb+3);ctx.stroke()}
+  tag('L = '+nm(L)+' m',x1+6,yd,ink,'left',13,false);ctx.font='600 13px Barlow,system-ui,sans-serif';lenTag={x0:x1,x1:x1+12+ctx.measureText('L = '+nm(L)+' m').width,y:yd};
   // diagramas
   const diag=(y0,h,title,f,col,unit,pts)=>{ctx.save();ctx.beginPath();ctx.rect(0,y0+1,cw,h-1);ctx.clip();
     tag(title,12,y0+14,ink,'left',14,false);const ya=y0+h/2+6;
@@ -896,7 +899,6 @@ const barLen=b=>{const p=nodeById(b.a),q=nodeById(b.b);return p&&q?Math.hypot(q.
 function hitBar(sx,sy){let best=null,bd=9;for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const d=segD(sx,sy,toS(p),toS(q));if(d<bd){bd=d;best=b}}return best}
 function hitLabel(sx,sy){ctx.font='600 15px Barlow,system-ui,sans-serif';const L=curLabels();for(let i=L.length-1;i>=0;i--){const l=L[i],p=labPos(l),w=ctx.measureText(l.text).width+14;if(Math.abs(sx-p.x)<=w/2&&Math.abs(sy-p.y)<=14)return l}return null}
 function hitBeam(sx,sy){const g=bg(),top=g.yb-7;
-  if(Math.abs(sx-g.sx(B.L)-12)<12&&Math.abs(sy-g.yb)<11)return{t:'len'};// asa para alargar o acortar la viga
   for(const l of[...B.loads].reverse()){if(l.type==='point'){const X=g.sx(l.x),a=pAng(l)*DEG,ux=-Math.cos(a),uy=-Math.sin(a),Y=top-1,tx=X+ux*70,ty=Y+uy*70;
       if(Math.hypot(sx-tx,sy-ty)<16)return{o:l,t:'load',end:'rot'};if(segD(sx,sy,{x:X,y:Y},{x:X+ux*92,y:Y+uy*92})<12)return{o:l,t:'load'}}
     else if(l.type==='moment'){const X=g.sx(l.x);if(Math.hypot(sx-X,sy-g.yb)<30)return{o:l,t:'load'}}}
@@ -911,7 +913,7 @@ cv.addEventListener('pointerdown',e=>{if(e.button>1)return;if(anim)stopMech();if
   if(e.button===1){drag={k:'pan',sx:p.x,sy:p.y,vx:view.x,vy:view.y};return}
   if(tool==='label'){e.preventDefault();const l=hitLabel(p.x,p.y);if(l){sel={t:'label',id:l.id};openEditor(l)}else openEditor(null,p);setTool('move');return}
   if(mode==='beam'){const lb=hitLabel(p.x,p.y);if(lb){sel={t:'label',id:lb.id};drag={k:'blab',o:lb,sx:p.x,sy:p.y,ox:lb.x,oy:lb.y,moved:false};changed(false);return}
-    const h=hitBeam(p.x,p.y);if(h&&h.t==='len'){const g=bg();drag={k:'blen',sx:p.x,L0:B.L,kp:g.k,x0:g.sx(0),base:JSON.parse(JSON.stringify(B)),moved:false};return}
+    const h=hitBeam(p.x,p.y);
     if(h){sel={t:h.t,id:h.o.id};const g=bg();drag={k:'bitem',o:h.o,end:h.end,sx:p.x,x0:g.toX(p.x),orig:JSON.parse(JSON.stringify(h.o)),moved:false};changed(false)}
     else drag={k:'bpan',sx:p.x,c0:bv.c,click:true};return}
   if(tool==='draw'){inkS=[p];drag={k:'draw'};dirty=true;return}
@@ -940,10 +942,6 @@ cv.addEventListener('pointermove',e=>{const p=pos(e);if(mode==='truss'){hover=to
   if(d.k==='force'){const dx=p.x-d.sx,dy=p.y-d.sy;if(Math.hypot(dx,dy)<14)return;d.moved=true;const a=Math.atan2(-dy,dx)/DEG;// la fuerza apunta en el sentido en que se arrastra
     let ang=Math.round(((a%360)+360)%360/15)*15%360;d.n.F={m:d.n.F.m,a:ang};changed(false);return}
   if(d.k==='bpan'){if(Math.abs(p.x-d.sx)>3)d.click=false;if(!d.click){const g=bg();bv.c=d.c0-(p.x-d.sx)/(g.w*bv.z);cv.classList.add('dragging');dirty=true}return}
-  if(d.k==='blen'){if(!d.moved&&Math.abs(p.x-d.sx)<3)return;if(!d.moved){snapshot();d.moved=true}cv.classList.add('dragging');
-    const s=bSnap(),v=Math.max(0.5,Math.min(100,Math.round((d.L0+(p.x-d.sx)/d.kp)/s)*s));if(Math.abs(v-B.L)<1e-9)return;setBeamLen(+v.toFixed(4),d.base);
-    // la escala no cambia mientras se arrastra: el extremo izquierdo se queda quieto y el derecho sigue al ratón
-    const g=bg();bv.z=d.kp*B.L/g.w;bv.c=(g.ml+g.w/2-d.x0)/(g.w*bv.z);changed(false);return}
   if(d.k==='bitem'&&d.end==='rot'){if(!d.moved&&Math.hypot(p.x-d.sx,p.y-d.sy)<3)return;if(!d.moved){snapshot();d.moved=true}cv.classList.add('dragging');
     const g=bg(),X=g.sx(d.o.x),Y=g.yb-8;let a=Math.atan2(-(p.y-Y),-(p.x-X))/DEG;// la cola de la flecha sigue al puntero
     if(p.y>Y)a=p.x<X?0:180;a=Math.max(0,Math.min(180,a));if(!e.shiftKey)a=Math.round(a/5)*5;d.o.ang=Math.round(a*10)/10;changed(false);return}
@@ -996,12 +994,11 @@ function endDrag(e){const d=drag;drag=null;cv.classList.remove('dragging');if(!d
   if((d.k==='node'||d.k==='barmv')&&d.shiftSel&&!d.moved){mselAdd(d.k==='node'?'node':'bar',d.k==='node'?d.n.id:d.bid);return}
   if(d.k==='group'&&!d.moved){mselClear();sel=d.hit;changed(false);return}
   if(d.k==='bpan'){if(d.click&&sel){sel=null;changed(false)}return}
-  if(d.k==='blen'){const g=bg();if(g.sx(B.L)>cw-10||g.sx(0)<0)bfit();changed();return}
   if(d.k==='pan'&&d.click&&(sel||mselOn())){sel=null;mselClear();changed(false)}
   if(d.k==='bitem'||d.k==='node'||d.k==='barmv'||d.k==='force'||d.k==='group')changed(false)}
 cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
 cv.addEventListener('pointerleave',()=>{hover=null;if(pend)dirty=true});
-cv.addEventListener('dblclick',e=>{const p=pos(e),l=hitLabel(p.x,p.y);if(l){sel={t:'label',id:l.id};openEditor(l);return}
+cv.addEventListener('dblclick',e=>{const p=pos(e);if(mode==='beam'&&lenTag&&p.x>=lenTag.x0-4&&p.x<=lenTag.x1+4&&Math.abs(p.y-lenTag.y)<12){lenEdit();return}const l=hitLabel(p.x,p.y);if(l){sel={t:'label',id:l.id};openEditor(l);return}
   // doble clic sobre una barra (sin tocar un nudo): se parte en dos por ese punto (en la cuadrícula si cae en ella; si no, al centímetro)
   if(mode!=='truss'||tool!=='move'||hitNode(p.x,p.y))return;const b=hitBar(p.x,p.y);if(!b)return;const P=nodeById(b.a),Q=nodeById(b.b),L=barLen(b),w=toW(p.x,p.y);
   let d=((w.x-P.x)*(Q.x-P.x)+(w.y-P.y)*(Q.y-P.y))/L;
