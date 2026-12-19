@@ -511,6 +511,11 @@ function drawTruss(moving){const ink=css('--ink'),mute=css('--mute'),out=css('--
         tag(t+'°',P.x+Math.cos(am)*rr+(it.th<12?it.sx*18:0),P.y+Math.sin(am)*rr+(it.th<12?(it.vy>=0?-11:11):0),out,'center',16)}}}
   // apoyos
   for(const n of T.nodes){if(!n.sup)continue;const P=toS(n);ctx.save();ctx.translate(P.x,P.y);if(n.sup==='rollV')ctx.rotate(Math.PI/2);supSym(n.sup==='pin'?'pin':'roll',ink);ctx.restore()}
+  // selección múltiple: resaltado y recuadro
+  if(!moving&&mselOn()){const{N,B:Bs}=mselEff();ctx.lineCap='round';ctx.strokeStyle=alpha(out,0.35);
+    for(const b of T.bars){if(!Bs.has(b.id))continue;const P=toS(nodeById(b.a)),Q=toS(nodeById(b.b));ctx.lineWidth=16;ctx.beginPath();ctx.moveTo(P.x,P.y);ctx.lineTo(Q.x,Q.y);ctx.stroke()}
+    ctx.fillStyle=alpha(out,0.3);for(const id of N){const P=toS(nodeById(id));ctx.beginPath();ctx.arc(P.x,P.y,13,0,TAU);ctx.fill()}}
+  if(boxSel){const b=boxSel;ctx.setLineDash([6,4]);ctx.strokeStyle=out;ctx.lineWidth=1.5;ctx.fillStyle=alpha(out,0.08);ctx.beginPath();ctx.rect(Math.min(b.x0,b.x1),Math.min(b.y0,b.y1),Math.abs(b.x1-b.x0),Math.abs(b.y1-b.y0));ctx.fill();ctx.stroke();ctx.setLineDash([])}
   // nudos
   for(const n of T.nodes){const P=toS(n),on=sel&&sel.t==='node'&&sel.id===n.id;
     if(on){ctx.fillStyle=alpha(out,0.3);ctx.beginPath();ctx.arc(P.x,P.y,13,0,TAU);ctx.fill()}
@@ -684,7 +689,40 @@ function selObj(){if(!sel)return null;const f=(a,id)=>a.find(o=>o.id===id)||null
 const fld=(lab,f,v,step='any',extra='')=>`<label class="fld"><span>${lab}</span><input type="number" step="${step}" data-f="${f}" value="${+(+v).toFixed(4)}" ${extra}></label>`;
 let selKey='';
 const useg=()=>`<div class="row" style="justify-content:flex-end;margin-top:-2px"><span class="ulbl">Unidades</span><div class="seg mini" role="group" aria-label="Unidades de fuerza"><button data-unit="kN" aria-pressed="${!unitN}">kN</button><button data-unit="N" aria-pressed="${unitN}">N</button></div></div>`;
-function selPanel(force){const o=selObj();if(sel&&!o)sel=null;const key=mode+(sel?sel.t+sel.id:'');
+/* ---------- selección múltiple, copiar y pegar (estructuras) ---------- */
+// Mayús + clic añade o quita nudos y barras; Mayús + arrastrar el fondo selecciona con un recuadro.
+let msel={nodes:new Set(),bars:new Set()},clip=null,boxSel=null;
+const mselOn=()=>mode==='truss'&&(msel.nodes.size+msel.bars.size)>0;
+function mselClear(){if(msel.nodes.size||msel.bars.size){msel={nodes:new Set(),bars:new Set()};return true}return false}
+// lo que de verdad queda seleccionado: los nudos marcados y los extremos de las barras marcadas; las barras marcadas y las que unen dos nudos marcados
+function mselEff(){const N=new Set(msel.nodes),Bs=new Set();for(const b of T.bars){if(msel.bars.has(b.id)){Bs.add(b.id);N.add(b.a);N.add(b.b)}else if(msel.nodes.has(b.a)&&msel.nodes.has(b.b))Bs.add(b.id)}
+  for(const id of[...N])if(!nodeById(id))N.delete(id);return{N,B:Bs}}
+function mselPrune(){for(const id of[...msel.nodes])if(!nodeById(id))msel.nodes.delete(id);for(const id of[...msel.bars])if(!T.bars.some(b=>b.id===id))msel.bars.delete(id)}
+function mselAdd(t,id){if(sel&&(sel.t==='node'||sel.t==='bar')){(sel.t==='node'?msel.nodes:msel.bars).add(sel.id)}sel=null;const S=t==='node'?msel.nodes:msel.bars;if(S.has(id))S.delete(id);else S.add(id);changed(false)}
+function copySel(){if(mode!=='truss')return;if(!mselOn()&&sel&&(sel.t==='node'||sel.t==='bar'))mselAdd(sel.t,sel.id);if(!mselOn()){toast('Selecciona algo antes de copiar (Mayús + clic, o Mayús + arrastrar un recuadro).');return}
+  const{N,B:Bs}=mselEff();clip={nodes:T.nodes.filter(n=>N.has(n.id)).map(n=>JSON.parse(JSON.stringify(n))),bars:T.bars.filter(b=>Bs.has(b.id)).map(b=>({a:b.a,b:b.b}))};
+  toast(`Copiado: ${clip.nodes.length} nudo${clip.nodes.length===1?'':'s'} y ${clip.bars.length} barra${clip.bars.length===1?'':'s'}. Pega con Ctrl+V donde esté el ratón.`)}
+function pasteSel(){if(mode!=='truss')return;if(!clip||!clip.nodes.length){toast('No hay nada copiado: selecciona con Mayús y copia con Ctrl+C.');return}
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const n of clip.nodes){x0=Math.min(x0,n.x);x1=Math.max(x1,n.x);y0=Math.min(y0,n.y);y1=Math.max(y1,n.y)}
+  let dx,dy;if(hover){dx=hover.x-(x0+x1)/2;dy=hover.y-(y0+y1)/2}else{dx=1;dy=-1}// el centro de lo copiado va donde está el ratón
+  if(snapOn){dx=Math.round(dx/SNAP)*SNAP;dy=Math.round(dy/SNAP)*SNAP}else{dx=r01(dx);dy=r01(dy)}
+  if(Math.abs(dx)<1e-9&&Math.abs(dy)<1e-9){dx=snapOn?SNAP*2:1;dy=0}
+  snapshot();const map=new Map(),nn=new Set(),nb=new Set();
+  for(const c of clip.nodes){const x=r01(c.x+dx),y=r01(c.y+dy);let n=T.nodes.find(m=>Math.hypot(m.x-x,m.y-y)<1e-6);// si cae sobre un nudo, se une a él
+    if(!n){n={id:T.nid++,x,y,sup:c.sup||null,F:c.F?{...c.F}:null};T.nodes.push(n)}map.set(c.id,n.id);nn.add(n.id)}
+  for(const c of clip.bars){const a=map.get(c.a),b=map.get(c.b);if(a==null||b==null||a===b)continue;let r=T.bars.find(r=>(r.a===a&&r.b===b)||(r.a===b&&r.b===a));
+    if(!r){r={id:T.bid++,a,b};T.bars.push(r)}nb.add(r.id)}
+  sel=null;msel={nodes:nn,bars:nb};changed();toast('Pegado. Arrastra cualquier pieza para mover todo el grupo.')}
+function delMulti(){const{N}=mselEff();snapshot();const nodes=new Set(msel.nodes);T.bars=T.bars.filter(b=>!msel.bars.has(b.id)&&!nodes.has(b.a)&&!nodes.has(b.b));
+  // los nudos que se quedan sueltos sin apoyo ni carga también se quitan
+  T.nodes=T.nodes.filter(n=>!nodes.has(n.id)&&!(N.has(n.id)&&!n.sup&&!(n.F&&n.F.m)&&!T.bars.some(b=>b.a===n.id||b.b===n.id)));mselClear();sel=null;changed()}
+function selPanel(force){const o=selObj();if(sel&&!o)sel=null;mselPrune();
+  if(mselOn()){const{N,B:Bs}=mselEff(),key='multi'+N.size+'.'+Bs.size+(clip?1:0);if(!force&&key===selKey)return;selKey=key;$('selTitle').textContent='Selección múltiple';
+    $('selBody').innerHTML=`<p class="info"><b>${N.size}</b> nudo${N.size===1?'':'s'} y <b>${Bs.size}</b> barra${Bs.size===1?'':'s'}</p>
+    <div class="grid2" style="margin-top:8px"><button class="btn" data-act="copy" title="Ctrl+C">Copiar</button><button class="btn" data-act="paste" title="Ctrl+V: se pega donde esté el ratón"${clip?'':' disabled'}>Pegar</button>
+    <button class="btn" data-act="none" title="Esc">Quitar selección</button><button class="btn del" data-act="mdel">Eliminar (Supr)</button></div>
+    <p class="empty" style="margin-top:8px">Mayús + clic añade o quita piezas; Mayús + arrastrar el fondo selecciona con un recuadro; Ctrl+A, todo. Arrastra cualquier pieza para mover el grupo. Ctrl+C copia y Ctrl+V pega donde esté el ratón.</p>`;return}
+  const key=mode+(sel?sel.t+sel.id:'');
   if(!force&&key===selKey){syncSel();return}selKey=key;let t='Selección',h='';
   const del='<div class="row"><button class="btn del" data-act="del" style="flex:1">Eliminar (Supr)</button></div>';
   if(!o){h=`<p class="empty">${mode==='truss'?'Toca un nudo o una barra para ver y cambiar sus datos.':'Toca un apoyo o una carga de la viga para cambiar sus datos, o arrástralos a lo largo de la viga.'}</p>`}
@@ -748,7 +786,8 @@ $('selBody').addEventListener('input',e=>{const el=e.target,f=el.dataset.f,o=sel
     if(f==='x')o.x=cl(v);else if(f==='a')o.a=cl(v);else if(f==='b')o.b=cl(v);else if(f==='Mabs')o.M=(o.M<0?-1:1)*Math.abs(v);else if(['P','q1','q2'].includes(f))o[f]=Math.max(-1e6,Math.min(1e6,v));else if(f==='ang')o.ang=Math.max(0,Math.min(180,v))}
   changed(false)});
 $('selBody').addEventListener('change',e=>{const o=selObj();if(o&&e.target.dataset.f==='text'&&!o.text.trim()){delSel()}});
-$('selBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const o=selObj();if(!o)return;
+$('selBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(mselOn()){const a=b.dataset.act;if(a==='copy')copySel();else if(a==='paste')pasteSel();else if(a==='none'){mselClear();changed(false)}else if(a==='mdel')delMulti();return}const o=selObj();if(!o)return;
   if(b.dataset.act==='del'){delSel();return}if(b.dataset.act==='merge'){mergeNode(o);return}if(b.dataset.act==='split'){splitBar(o,parseFloat($('splitD').value));return}if(b.dataset.unit){setUnit(b.dataset.unit==='N');return}snapshot();
   if(b.dataset.dir!=null){o.F={m:o.F&&o.F.m?o.F.m:10,a:+b.dataset.dir}}
   else if(b.dataset.type)o.type=b.dataset.type;
@@ -820,7 +859,7 @@ function setTool(t){if(mode==='beam'&&t!=='label')t='move';if(tool===t&&t!=='mov
   for(const b of document.querySelectorAll('[data-tool]'))b.setAttribute('aria-pressed',b.dataset.tool===t);
   st.className='stage t-'+t;$('hint').textContent=t==='label'?HINT.label:mode==='beam'?HINT.beam:HINT[t];dirty=true}
 for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>setTool(b.dataset.tool);
-function setMode(m,quiet){if(editing)closeEditor(false);mode=m;document.body.classList.toggle('beam',m==='beam');$('mTruss').setAttribute('aria-pressed',m==='truss');$('mBeam').setAttribute('aria-pressed',m==='beam');
+function setMode(m,quiet){if(editing)closeEditor(false);mselClear();mode=m;document.body.classList.toggle('beam',m==='beam');$('mTruss').setAttribute('aria-pressed',m==='truss');$('mBeam').setAttribute('aria-pressed',m==='beam');
   $('beamCard').hidden=m!=='beam';requestAnimationFrame(()=>{if(m==='truss')fit()});sel=null;warnHide='';fillExamples();setTool('move');if(!quiet)changed();try{const u=new URL(location.href);if(u.searchParams.has('modo')||m==='beam'){u.searchParams.set('modo',m==='beam'?'vigas':'estructuras');history.replaceState(null,'',u)}}catch(e){}}
 function setUnit(n){if(unitN===n)return;unitN=n;$('uN').setAttribute('aria-pressed',n);$('uKN').setAttribute('aria-pressed',!n);try{localStorage.setItem('est.unit',n?'N':'kN')}catch(e){}selPanel(true);changed(false)}
 $('uN').onclick=()=>!unitN&&setUnit(true);$('uKN').onclick=()=>unitN&&setUnit(false);$('uN').setAttribute('aria-pressed',unitN);$('uKN').setAttribute('aria-pressed',!unitN);
@@ -873,13 +912,19 @@ cv.addEventListener('pointerdown',e=>{if(e.button>1)return;if(anim)stopMech();if
   if(tool==='load'){if(!n){toast('Toca un nudo para ponerle una carga.');return}snapshot();if(!n.F||!n.F.m)n.F={m:10,a:270};sel={t:'node',id:n.id};drag={k:'force',n,sx:p.x,sy:p.y,moved:false};changed();return}
   const lb=hitLabel(p.x,p.y);
   if(lb){sel={t:'label',id:lb.id};drag={k:'lab',o:lb,w0:w,ox:lb.x,oy:lb.y,moved:false};changed(false);return}
-  if(n){sel={t:'node',id:n.id};drag={k:'node',n,w0:w,ox:n.x,oy:n.y,moved:false};changed(false);return}
-  const b=hitBar(p.x,p.y);
-  if(b){const P=nodeById(b.a),Q=nodeById(b.b);sel={t:'bar',id:b.id};drag={k:'barmv',P,Q,w0:w,o:[P.x,P.y,Q.x,Q.y],moved:false};changed(false);return}
+  const b=n?null:hitBar(p.x,p.y);
+  // con varias piezas seleccionadas, arrastrar una de ellas mueve todo el grupo
+  if(mselOn()&&!e.shiftKey&&((n&&mselEff().N.has(n.id))||(b&&mselEff().B.has(b.id)))){const{N}=mselEff(),ns=T.nodes.filter(m=>N.has(m.id));
+    drag={k:'group',ns,o:ns.map(m=>[m.x,m.y]),w0:w,moved:false,hit:n?{t:'node',id:n.id}:{t:'bar',id:b.id}};return}
+  if(!e.shiftKey&&mselClear())changed(false);
+  if(n){if(!e.shiftKey)sel={t:'node',id:n.id};drag={k:'node',n,w0:w,ox:n.x,oy:n.y,moved:false,shiftSel:e.shiftKey};if(!e.shiftKey)changed(false);return}
+  if(b){const P=nodeById(b.a),Q=nodeById(b.b);if(!e.shiftKey)sel={t:'bar',id:b.id};drag={k:'barmv',P,Q,w0:w,o:[P.x,P.y,Q.x,Q.y],moved:false,shiftSel:e.shiftKey,bid:b.id};if(!e.shiftKey)changed(false);return}
+  if(e.shiftKey){boxSel={x0:p.x,y0:p.y,x1:p.x,y1:p.y};drag={k:'box'};return}
   drag={k:'pan',sx:p.x,sy:p.y,vx:view.x,vy:view.y,click:true}});
 cv.addEventListener('pointermove',e=>{const p=pos(e);if(mode==='truss'){hover=toW(p.x,p.y);if(pend||pv)dirty=true}
   if(!drag)return;const d=drag;
   if(d.k==='pan'){if(Math.hypot(p.x-d.sx,p.y-d.sy)>3)d.click=false;view.x=d.vx+p.x-d.sx;view.y=d.vy+p.y-d.sy;cv.classList.add('dragging');dirty=true;return}
+  if(d.k==='box'){boxSel.x1=p.x;boxSel.y1=p.y;dirty=true;return}
   if(d.k==='draw'){const l=inkS[inkS.length-1];if(Math.hypot(p.x-l.x,p.y-l.y)>2){inkS.push(p);dirty=true}return}
   if(d.k==='bar'){pv.b=snapPt(toW(p.x,p.y),e.shiftKey);dirty=true;return}
   if(d.k==='force'){const dx=p.x-d.sx,dy=p.y-d.sy;if(Math.hypot(dx,dy)<14)return;d.moved=true;const a=Math.atan2(-dy,dx)/DEG;// la fuerza apunta en el sentido en que se arrastra
@@ -895,7 +940,8 @@ cv.addEventListener('pointermove',e=>{const p=pos(e);if(mode==='truss'){hover=to
   const w=toW(p.x,p.y);
   if(!d.moved&&Math.hypot(w.x-d.w0.x,w.y-d.w0.y)*view.s<3)return;if(!d.moved){snapshot();d.moved=true}cv.classList.add('dragging');
   const dx=w.x-d.w0.x,dy=w.y-d.w0.y,sn=v=>e.shiftKey||!snapOn?r01(v):Math.round(v/SNAP)*SNAP;
-  if(d.k==='node'){d.n.x=sn(d.ox+dx);d.n.y=sn(d.oy+dy);changed(false)}
+  if(d.k==='group'){const ddx=sn(d.o[0][0]+dx)-d.o[0][0],ddy=sn(d.o[0][1]+dy)-d.o[0][1];d.ns.forEach((m,i)=>{m.x=r01(d.o[i][0]+ddx);m.y=r01(d.o[i][1]+ddy)});changed(false)}
+  else if(d.k==='node'){d.n.x=sn(d.ox+dx);d.n.y=sn(d.oy+dy);changed(false)}
   else if(d.k==='barmv'){const ddx=sn(d.o[0]+dx)-d.o[0],ddy=sn(d.o[1]+dy)-d.o[1];d.P.x=d.o[0]+ddx;d.P.y=d.o[1]+ddy;d.Q.x=d.o[2]+ddx;d.Q.y=d.o[3]+ddy;changed(false)}
   else if(d.k==='lab'){d.o.x=d.ox+dx;d.o.y=d.oy+dy;dirty=true}});
 // Trazo a mano alzada: se simplifica (Ramer-Douglas-Peucker) y cada tramo recto pasa a ser una barra.
@@ -929,8 +975,13 @@ function endDrag(e){const d=drag;drag=null;cv.classList.remove('dragging');if(!d
   if(d.k==='bar'){const moved=Math.hypot(p.x-d.sx,p.y-d.sy)>6&&Math.hypot(pv.a.x-pv.b.x,pv.a.y-pv.b.y)>1e-9;
     if(moved){snapshot();if(addBar(pv.a,pv.b))changed();else undoStack.pop()}else{pend=pv.a}pv=null;dirty=true;return}
   if(d.k==='bar2'){const b=snapPt(toW(p.x,p.y),e.shiftKey);if(Math.hypot(b.x-pend.x,b.y-pend.y)<1e-9){pend=null;dirty=true;return}snapshot();if(addBar(pend,b)){changed();const nb=T.nodes.find(n=>Math.hypot(n.x-b.x,n.y-b.y)<1e-9);pend=nb?{x:nb.x,y:nb.y,id:nb.id}:null}else undoStack.pop();dirty=true;return}
-  if(d.k==='pan'&&d.click&&sel){sel=null;changed(false)}
-  if(d.k==='bitem'||d.k==='node'||d.k==='barmv'||d.k==='force')changed(false)}
+  if(d.k==='box'){const b=boxSel;boxSel=null;const xa=Math.min(b.x0,b.x1),xb=Math.max(b.x0,b.x1),ya=Math.min(b.y0,b.y1),yb=Math.max(b.y0,b.y1);
+    if(xb-xa<4&&yb-ya<4){dirty=true;return}if(sel&&(sel.t==='node'||sel.t==='bar'))(sel.t==='node'?msel.nodes:msel.bars).add(sel.id);sel=null;
+    for(const n of T.nodes){const q=toS(n);if(q.x>=xa&&q.x<=xb&&q.y>=ya&&q.y<=yb)msel.nodes.add(n.id)}changed(false);return}
+  if((d.k==='node'||d.k==='barmv')&&d.shiftSel&&!d.moved){mselAdd(d.k==='node'?'node':'bar',d.k==='node'?d.n.id:d.bid);return}
+  if(d.k==='group'&&!d.moved){mselClear();sel=d.hit;changed(false);return}
+  if(d.k==='pan'&&d.click&&(sel||mselOn())){sel=null;mselClear();changed(false)}
+  if(d.k==='bitem'||d.k==='node'||d.k==='barmv'||d.k==='force'||d.k==='group')changed(false)}
 cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
 cv.addEventListener('pointerleave',()=>{hover=null;if(pend)dirty=true});
 cv.addEventListener('dblclick',e=>{const p=pos(e),l=hitLabel(p.x,p.y);if(l){sel={t:'label',id:l.id};openEditor(l);return}
@@ -942,10 +993,13 @@ cv.addEventListener('dblclick',e=>{const p=pos(e),l=hitLabel(p.x,p.y);if(l){sel=
   splitBar(b,d)});
 cv.addEventListener('wheel',e=>{if(mode!=='truss')return;e.preventDefault();const p=pos(e);zoomAt(Math.exp(-e.deltaY*0.0015),p.x,p.y)},{passive:false});
 addEventListener('keydown',e=>{const tg=e.target;if(tg.tagName==='INPUT'||tg.tagName==='SELECT'||tg.tagName==='TEXTAREA')return;
-  if((e.ctrlKey||e.metaKey)&&!e.altKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undo()}else if(k==='s'&&!$('fileRow').hidden){e.preventDefault();saveFile()}return}
+  if((e.ctrlKey||e.metaKey)&&!e.altKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undo()}else if(k==='s'&&!$('fileRow').hidden){e.preventDefault();saveFile()}
+    else if(mode==='truss'&&k==='c'){e.preventDefault();copySel()}else if(mode==='truss'&&k==='v'){e.preventDefault();pasteSel()}
+    else if(mode==='truss'&&k==='a'){e.preventDefault();sel=null;msel={nodes:new Set(T.nodes.map(n=>n.id)),bars:new Set()};changed(false)}return}
   if(e.altKey)return;const k=e.key.toLowerCase();
+  if((e.key==='Delete'||e.key==='Backspace')&&mselOn()){e.preventDefault();delMulti();return}
   if(e.key==='Delete'||e.key==='Backspace'){if(sel){e.preventDefault();const o=selObj();if(e.shiftKey&&mode==='truss'&&sel.t==='node'&&o)mergeNode(o);else delSel()}return}
-  if(e.key==='Escape'){if(pend||pv){pend=pv=null;dirty=true}else setTool('move');return}
+  if(e.key==='Escape'){if(pend||pv){pend=pv=null;dirty=true}else if(mselClear())changed(false);else setTool('move');return}
   const map={m:'move',s:'move',d:'draw',b:'bar',a:'sup',f:'load',t:'label'};if(map[k]){setTool(map[k]);return}
   if(k==='v'){$('valBtn').click()}else if(k==='n'&&mode==='truss'){$('numBtn').click()}else if(k==='g'&&mode==='truss'){$('snapBtn').click()}});
 

@@ -63,6 +63,8 @@ Abre `index.html` en cualquier navegador moderno, o visita la demo de GitHub Pag
 | Moverse por el plano | Arrastra el fondo; rueda del ratón para el zoom |
 | Mostrar u ocultar los valores | «Valores» (V) |
 | Añadir una etiqueta | «Aa Etiqueta» (T), toca el lienzo y escribe; Intro para terminar |
+| Seleccionar varias piezas | Mayús + clic en nudos y barras, o Mayús + arrastrar un recuadro sobre el fondo; Ctrl+A, todo |
+| Copiar y pegar | Ctrl+C y Ctrl+V: se pega donde esté el ratón, con sus apoyos y cargas, y se puede arrastrar como grupo |
 | Borrar lo seleccionado | Tecla Supr o botón «Eliminar» |
 | Partir una barra en dos | Doble clic sobre ella, o selecciónala y pulsa «Partir en dos» |
 | Quitar un nudo y unir sus dos barras | Selecciona el nudo y pulsa «Quitar el nudo y unir sus 2 barras» (o Mayús + Supr) |
