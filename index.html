@@ -105,9 +105,9 @@ tbody tr{cursor:pointer}tbody tr.on{background:light-dark(#f0eee6,#22252a)}
       <button id="valBtn" aria-pressed="true" title="Mostrar los valores de los esfuerzos y las reacciones sobre el dibujo (tecla V)">Valores</button>
       <button class="tonly" id="numBtn" aria-pressed="true" title="Mostrar el número de cada barra sobre el dibujo (tecla N)">N.º</button>
       <button class="tonly" id="snapBtn" aria-pressed="true" title="Ajustar los nudos a la cuadrícula de 0,5 m. Desactívalo para dibujar con cualquier longitud y ángulo (tecla G)"># Cuadrícula</button>
-      <button class="tonly" id="zoomOut" title="Alejar" aria-label="Alejar">−</button>
-      <button class="tonly" id="zoomIn" title="Acercar" aria-label="Acercar">+</button>
-      <button class="tonly" id="fit" title="Encuadrar todo">Encuadrar</button>
+      <button id="zoomOut" title="Alejar" aria-label="Alejar">−</button>
+      <button id="zoomIn" title="Acercar" aria-label="Acercar">+</button>
+      <button id="fit" title="Encuadrar todo">Encuadrar</button>
     </div>
     <div class="hint"><img src="ies.png" width="75" alt=""><br><b>Departamento de Tecnologia</b><span id="hint" hidden></span></div>
   </section>
@@ -418,7 +418,7 @@ const EXB={
   bvac:['Solo dos apoyos (viga sin cargas)',()=>mkB(6,[['pin',0],['roller',6]],[])]
 };
 function fillExamples(){const E=mode==='truss'?EXT:EXB;$('ex').innerHTML='<option value="">Cargar un ejemplo…</option>'+Object.entries(E).map(([k,v])=>`<option value="${k}">${esc(v[0])}</option>`).join('')}
-function example(k){const E=mode==='truss'?EXT:EXB;if(!E[k])return;snapshot();if(mode==='truss'){T=E[k][1]();fit()}else B=E[k][1]();sel=null;changed()}
+function example(k){bv={z:1,c:0.5};const E=mode==='truss'?EXT:EXB;if(!E[k])return;snapshot();if(mode==='truss'){T=E[k][1]();fit()}else B=E[k][1]();sel=null;changed()}
 
 /* ---------- deshacer ---------- */
 function snapshot(){undoStack.push(JSON.stringify({mode,T,B,MAT}));if(undoStack.length>200)undoStack.shift()}
@@ -440,9 +440,13 @@ function fit(){if(!cw)return;const ns=T.nodes;if(!ns.length){view={x:cw/2,y:ch/2
   view={s,x:cw/2-(x0+x1)/2*s,y:tb+70+(ch-tb-hb-150)/2+(y0+y1)/2*s};dirty=true}
 function zoomAt(f,sx,sy){const w=toW(sx,sy);view.s=Math.max(5,Math.min(600,view.s*f));view.x=sx-w.x*view.s;view.y=sy+w.y*view.s;dirty=true}
 // geometría de la viga en pantalla
+let bv={z:1,c:0.5};
+function bzoom(f,px){const g=bg(),x=g.toX(px),z=Math.max(0.3,Math.min(40,bv.z*f));bv.z=z;bv.c=x/B.L-(px-g.ml-g.w/2)/(g.w*z);dirty=true}
+function bfit(){bv={z:1,c:0.5};dirty=true}
 function bg(){const ml=Math.max(58,cw*0.07),mr=Math.max(76,cw*0.07),w=Math.max(10,cw-ml-mr),tb=document.querySelector('.tools').offsetHeight+10,hb=document.querySelector('.hint').offsetHeight+16,
-    yb=tb+100,h1=yb+150,rest=Math.max(200,ch-hb-h1),h2=Math.round(rest*0.46);
-  return{ml,w,sx:x=>ml+x/B.L*w,toX:px=>(px-ml)/w*B.L,yb,h1,h2,vy0:h1,my0:h1+h2,yend:h1+rest}}
+    yb=tb+128,h1=yb+150,rest=Math.max(200,ch-hb-h1),h2=Math.round(rest*0.46);
+  const k=w*bv.z/B.L,o0=ml+w/2-bv.c*w*bv.z;// zoom horizontal: bv.z aumentos, bv.c = fracción de la viga en el centro
+  return{ml,w,k,sx:x=>o0+x*k,toX:px=>(px-o0)/k,yb,h1,h2,vy0:h1,my0:h1+h2,yend:h1+rest}}
 const bSnap=()=>B.L<=5?0.05:B.L<=25?0.1:0.25;
 
 /* ---------- dibujo ---------- */
@@ -591,12 +595,14 @@ function drawBeam(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),m
   const yd=g.h1-16;ctx.strokeStyle=mute;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0,yd);ctx.lineTo(x1,yd);for(const x of keys){const X=g.sx(x);ctx.moveTo(X,yd-5);ctx.lineTo(X,yd+5)}ctx.stroke();
   for(let i=0;i<keys.length-1;i++){const a=keys[i],b=keys[i+1],w=g.sx(b)-g.sx(a);if(w>34)tag(nm(b-a)+' m',(g.sx(a)+g.sx(b))/2,yd-9,mute,'center',12)}
   tag('L = '+nm(L)+' m',x1+6,yd,ink,'left',13,false);
+  {const hx=x1+12,on=drag&&drag.k==='blen';ctx.fillStyle=on?out:css('--card');ctx.strokeStyle=out;ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(hx-9,yb-9,18,18,5);ctx.fill();ctx.stroke();
+    ctx.strokeStyle=on?css('--card'):out;ctx.lineWidth=1.8;ctx.beginPath();ctx.moveTo(hx-5,yb);ctx.lineTo(hx+5,yb);ctx.moveTo(hx-2,yb-3);ctx.lineTo(hx-5,yb);ctx.lineTo(hx-2,yb+3);ctx.moveTo(hx+2,yb-3);ctx.lineTo(hx+5,yb);ctx.lineTo(hx+2,yb+3);ctx.stroke()}
   // diagramas
   const diag=(y0,h,title,f,col,unit,pts)=>{ctx.save();ctx.beginPath();ctx.rect(0,y0+1,cw,h-1);ctx.clip();
     tag(title,12,y0+14,ink,'left',14,false);const ya=y0+h/2+6;
     ctx.strokeStyle=ink;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x0,ya);ctx.lineTo(x1,ya);ctx.stroke();
     if(!R.ok){ctx.restore();return}
-    const P=[];for(let i=0;i<keys.length-1;i++){const a=keys[i],b=keys[i+1],n=Math.max(2,Math.ceil(90*(b-a)/L));for(let k=0;k<=n;k++){const x=a+(b-a)*k/n;P.push({x,v:f(x,k<n)})}}
+    const P=[];for(let i=0;i<keys.length-1;i++){const a=keys[i],b=keys[i+1],n=Math.max(2,Math.ceil(90*bv.z*(b-a)/L));for(let k=0;k<=n;k++){const x=a+(b-a)*k/n;P.push({x,v:f(x,k<n)})}}
     let vmax=0;for(const p of P)vmax=Math.max(vmax,Math.abs(p.v));const sc=vmax?(h/2-30)/vmax:0,Y=v=>ya-v*sc;
     ctx.fillStyle=alpha(col,0.18);ctx.beginPath();ctx.moveTo(x0,ya);for(const p of P)ctx.lineTo(g.sx(p.x),Y(p.v));ctx.lineTo(x1,ya);ctx.closePath();ctx.fill();
     ctx.strokeStyle=col;ctx.lineWidth=2.5;ctx.lineJoin='round';ctx.beginPath();P.forEach((p,i)=>i?ctx.lineTo(g.sx(p.x),Y(p.v)):ctx.moveTo(g.sx(p.x),Y(p.v)));ctx.stroke();
@@ -820,9 +826,11 @@ $('addBtns').onclick=e=>{const b=e.target.closest('[data-add]');if(!b)return;sna
   if(k==='pin'||k==='roller'||k==='fixed'){const x=k==='roller'?(freeAt(L)?L:L/2):(freeAt(0)?0:freeAt(L)?L:L/2);o={id,type:k,x};B.sups.push(o);sel={t:'sup',id}}
   else{if(k==='point')o={id,type:'point',x:L/2,P:10};else if(k==='dist')o={id,type:'dist',a:0,b:L,q1:5,q2:5};else o={id,type:'moment',x:L/2,M:10};B.loads.push(o);sel={t:'load',id}}
   changed()};
-$('bL').addEventListener('change',()=>{let v=parseFloat($('bL').value);if(!isFinite(v)||v<0.5)v=0.5;if(v>100)v=100;if(v===B.L){$('bL').value=v;return}snapshot();const old=B.L;
-  const mv=x=>Math.abs(x-old)<1e-9?v:Math.min(x,v);for(const s of B.sups)s.x=mv(s.x);for(const l of B.loads){if(l.type==='dist'){l.a=mv(l.a);l.b=mv(l.b)}else l.x=mv(l.x)}
-  for(const l of B.labels)l.x=Math.min(l.x,v);B.L=v;changed()});
+// cambia la longitud de la viga: lo que estaba en el extremo derecho lo acompaña; lo que se queda fuera, se lleva al extremo
+function setBeamLen(v,base){const o=base||B,old=o.L;const mv=x=>Math.abs(x-old)<1e-9?v:Math.min(x,v);
+  if(base){B.sups=base.sups.map(s=>({...s}));B.loads=base.loads.map(l=>({...l}));B.labels=base.labels.map(l=>({...l}))}
+  for(const s of B.sups)s.x=mv(s.x);for(const l of B.loads){if(l.type==='dist'){l.a=mv(l.a);l.b=mv(l.b)}else l.x=mv(l.x)}for(const l of B.labels)l.x=Math.min(l.x,v);B.L=v}
+$('bL').addEventListener('change',()=>{let v=parseFloat($('bL').value);if(!isFinite(v)||v<0.5)v=0.5;if(v>100)v=100;if(v===B.L){$('bL').value=v;return}snapshot();setBeamLen(v);changed()});
 
 /* ---------- material y sección ---------- */
 $('matM').innerHTML=Object.entries(MATS).map(([k,v])=>`<option value="${k}">${esc(v[0])}</option>`).join('');
@@ -869,7 +877,7 @@ function setSnap(v){snapOn=v;$('snapBtn').setAttribute('aria-pressed',v);try{loc
 $('snapBtn').onclick=()=>{setSnap(!snapOn);toast(snapOn?'Ajuste a la cuadrícula de 0,5 m activado.':'Modo libre: los nudos van donde los pongas (al centímetro) y se pegan a los nudos y barras cercanos. Puedes escribir la longitud y el ángulo exactos de cada barra en el panel.')};
 setSnap(snapOn);
 $('numBtn').onclick=()=>{showNums=!showNums;$('numBtn').setAttribute('aria-pressed',showNums);dirty=true};
-$('zoomIn').onclick=()=>zoomAt(1.25,cw/2,ch/2);$('zoomOut').onclick=()=>zoomAt(0.8,cw/2,ch/2);$('fit').onclick=fit;
+$('zoomIn').onclick=()=>mode==='beam'?bzoom(1.25,cw/2):zoomAt(1.25,cw/2,ch/2);$('zoomOut').onclick=()=>mode==='beam'?bzoom(0.8,cw/2):zoomAt(0.8,cw/2,ch/2);$('fit').onclick=()=>mode==='beam'?bfit():fit();
 $('ex').onchange=e=>{example(e.target.value);e.target.value=''};
 $('undo').onclick=undo;
 $('clear').onclick=()=>{snapshot();if(mode==='truss')T=blankT();else{const L=B.L;B=blankB();B.L=L}sel=null;changed();toast('Lienzo vacío (Deshacer lo recupera).')};
@@ -888,6 +896,7 @@ const barLen=b=>{const p=nodeById(b.a),q=nodeById(b.b);return p&&q?Math.hypot(q.
 function hitBar(sx,sy){let best=null,bd=9;for(const b of T.bars){const p=nodeById(b.a),q=nodeById(b.b);if(!p||!q)continue;const d=segD(sx,sy,toS(p),toS(q));if(d<bd){bd=d;best=b}}return best}
 function hitLabel(sx,sy){ctx.font='600 15px Barlow,system-ui,sans-serif';const L=curLabels();for(let i=L.length-1;i>=0;i--){const l=L[i],p=labPos(l),w=ctx.measureText(l.text).width+14;if(Math.abs(sx-p.x)<=w/2&&Math.abs(sy-p.y)<=14)return l}return null}
 function hitBeam(sx,sy){const g=bg(),top=g.yb-7;
+  if(Math.abs(sx-g.sx(B.L)-12)<12&&Math.abs(sy-g.yb)<11)return{t:'len'};// asa para alargar o acortar la viga
   for(const l of[...B.loads].reverse()){if(l.type==='point'){const X=g.sx(l.x),a=pAng(l)*DEG,ux=-Math.cos(a),uy=-Math.sin(a),Y=top-1,tx=X+ux*70,ty=Y+uy*70;
       if(Math.hypot(sx-tx,sy-ty)<16)return{o:l,t:'load',end:'rot'};if(segD(sx,sy,{x:X,y:Y},{x:X+ux*92,y:Y+uy*92})<12)return{o:l,t:'load'}}
     else if(l.type==='moment'){const X=g.sx(l.x);if(Math.hypot(sx-X,sy-g.yb)<30)return{o:l,t:'load'}}}
@@ -902,8 +911,9 @@ cv.addEventListener('pointerdown',e=>{if(e.button>1)return;if(anim)stopMech();if
   if(e.button===1){drag={k:'pan',sx:p.x,sy:p.y,vx:view.x,vy:view.y};return}
   if(tool==='label'){e.preventDefault();const l=hitLabel(p.x,p.y);if(l){sel={t:'label',id:l.id};openEditor(l)}else openEditor(null,p);setTool('move');return}
   if(mode==='beam'){const lb=hitLabel(p.x,p.y);if(lb){sel={t:'label',id:lb.id};drag={k:'blab',o:lb,sx:p.x,sy:p.y,ox:lb.x,oy:lb.y,moved:false};changed(false);return}
-    const h=hitBeam(p.x,p.y);if(h){sel={t:h.t,id:h.o.id};const g=bg();drag={k:'bitem',o:h.o,end:h.end,sx:p.x,x0:g.toX(p.x),orig:JSON.parse(JSON.stringify(h.o)),moved:false};changed(false)}
-    else{if(sel){sel=null;changed(false)}}return}
+    const h=hitBeam(p.x,p.y);if(h&&h.t==='len'){const g=bg();drag={k:'blen',sx:p.x,L0:B.L,kp:g.k,x0:g.sx(0),base:JSON.parse(JSON.stringify(B)),moved:false};return}
+    if(h){sel={t:h.t,id:h.o.id};const g=bg();drag={k:'bitem',o:h.o,end:h.end,sx:p.x,x0:g.toX(p.x),orig:JSON.parse(JSON.stringify(h.o)),moved:false};changed(false)}
+    else drag={k:'bpan',sx:p.x,c0:bv.c,click:true};return}
   if(tool==='draw'){inkS=[p];drag={k:'draw'};dirty=true;return}
   const w=toW(p.x,p.y),n=hitNode(p.x,p.y);
   if(tool==='bar'){const a=snapPt(w,e.shiftKey);if(!pend){pv={a,b:a};drag={k:'bar',sx:p.x,sy:p.y}}else{drag={k:'bar2',sx:p.x,sy:p.y}}dirty=true;return}
@@ -929,6 +939,11 @@ cv.addEventListener('pointermove',e=>{const p=pos(e);if(mode==='truss'){hover=to
   if(d.k==='bar'){pv.b=snapPt(toW(p.x,p.y),e.shiftKey);dirty=true;return}
   if(d.k==='force'){const dx=p.x-d.sx,dy=p.y-d.sy;if(Math.hypot(dx,dy)<14)return;d.moved=true;const a=Math.atan2(-dy,dx)/DEG;// la fuerza apunta en el sentido en que se arrastra
     let ang=Math.round(((a%360)+360)%360/15)*15%360;d.n.F={m:d.n.F.m,a:ang};changed(false);return}
+  if(d.k==='bpan'){if(Math.abs(p.x-d.sx)>3)d.click=false;if(!d.click){const g=bg();bv.c=d.c0-(p.x-d.sx)/(g.w*bv.z);cv.classList.add('dragging');dirty=true}return}
+  if(d.k==='blen'){if(!d.moved&&Math.abs(p.x-d.sx)<3)return;if(!d.moved){snapshot();d.moved=true}cv.classList.add('dragging');
+    const s=bSnap(),v=Math.max(0.5,Math.min(100,Math.round((d.L0+(p.x-d.sx)/d.kp)/s)*s));if(Math.abs(v-B.L)<1e-9)return;setBeamLen(+v.toFixed(4),d.base);
+    // la escala no cambia mientras se arrastra: el extremo izquierdo se queda quieto y el derecho sigue al ratón
+    const g=bg();bv.z=d.kp*B.L/g.w;bv.c=(g.ml+g.w/2-d.x0)/(g.w*bv.z);changed(false);return}
   if(d.k==='bitem'&&d.end==='rot'){if(!d.moved&&Math.hypot(p.x-d.sx,p.y-d.sy)<3)return;if(!d.moved){snapshot();d.moved=true}cv.classList.add('dragging');
     const g=bg(),X=g.sx(d.o.x),Y=g.yb-8;let a=Math.atan2(-(p.y-Y),-(p.x-X))/DEG;// la cola de la flecha sigue al puntero
     if(p.y>Y)a=p.x<X?0:180;a=Math.max(0,Math.min(180,a));if(!e.shiftKey)a=Math.round(a/5)*5;d.o.ang=Math.round(a*10)/10;changed(false);return}
@@ -980,6 +995,8 @@ function endDrag(e){const d=drag;drag=null;cv.classList.remove('dragging');if(!d
     for(const n of T.nodes){const q=toS(n);if(q.x>=xa&&q.x<=xb&&q.y>=ya&&q.y<=yb)msel.nodes.add(n.id)}changed(false);return}
   if((d.k==='node'||d.k==='barmv')&&d.shiftSel&&!d.moved){mselAdd(d.k==='node'?'node':'bar',d.k==='node'?d.n.id:d.bid);return}
   if(d.k==='group'&&!d.moved){mselClear();sel=d.hit;changed(false);return}
+  if(d.k==='bpan'){if(d.click&&sel){sel=null;changed(false)}return}
+  if(d.k==='blen'){const g=bg();if(g.sx(B.L)>cw-10||g.sx(0)<0)bfit();changed();return}
   if(d.k==='pan'&&d.click&&(sel||mselOn())){sel=null;mselClear();changed(false)}
   if(d.k==='bitem'||d.k==='node'||d.k==='barmv'||d.k==='force'||d.k==='group')changed(false)}
 cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
@@ -991,7 +1008,7 @@ cv.addEventListener('dblclick',e=>{const p=pos(e),l=hitLabel(p.x,p.y);if(l){sel=
   if(snapOn){const g={x:Math.round((P.x+d/L*(Q.x-P.x))/SNAP)*SNAP,y:Math.round((P.y+d/L*(Q.y-P.y))/SNAP)*SNAP},dg=((g.x-P.x)*(Q.x-P.x)+(g.y-P.y)*(Q.y-P.y))/L;
     if(Math.abs((g.x-P.x)*(Q.y-P.y)-(g.y-P.y)*(Q.x-P.x))/L<1e-6)d=dg;else d=Math.round(d*100)/100}else d=Math.round(d*100)/100;
   splitBar(b,d)});
-cv.addEventListener('wheel',e=>{if(mode!=='truss')return;e.preventDefault();const p=pos(e);zoomAt(Math.exp(-e.deltaY*0.0015),p.x,p.y)},{passive:false});
+cv.addEventListener('wheel',e=>{if(mode==='beam'){e.preventDefault();bzoom(Math.exp(-e.deltaY*0.0015),pos(e).x);return}if(mode!=='truss')return;e.preventDefault();const p=pos(e);zoomAt(Math.exp(-e.deltaY*0.0015),p.x,p.y)},{passive:false});
 addEventListener('keydown',e=>{const tg=e.target;if(tg.tagName==='INPUT'||tg.tagName==='SELECT'||tg.tagName==='TEXTAREA')return;
   if((e.ctrlKey||e.metaKey)&&!e.altKey){const k=e.key.toLowerCase();if(k==='z'){e.preventDefault();undo()}else if(k==='s'&&!$('fileRow').hidden){e.preventDefault();saveFile()}
     else if(mode==='truss'&&k==='c'){e.preventDefault();copySel()}else if(mode==='truss'&&k==='v'){e.preventDefault();pasteSel()}
