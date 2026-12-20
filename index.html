@@ -74,6 +74,7 @@ select{width:100%}
 .ulbl{font-size:13px;color:var(--mute);margin-right:8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .btn.del{color:var(--motor)}
+.btn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .empty{color:var(--mute);font-size:14px;margin:0}
 .info{font-size:15px;margin:8px 0 0}.info b{font-weight:600}
 .t{color:var(--out)}.c{color:var(--motor)}.r{color:var(--reac)}
@@ -102,7 +103,6 @@ tbody tr{cursor:pointer}tbody tr.on{background:light-dark(#f0eee6,#22252a)}
       <button class="tonly" id="tSup" data-tool="sup" aria-pressed="false" title="Poner o cambiar el apoyo de un nudo (tecla A)">▲ Apoyo</button>
       <button class="tonly" id="tLoad" data-tool="load" aria-pressed="false" title="Poner una carga en un nudo (tecla F)">↓ Carga</button>
       <button id="tLabel" data-tool="label" aria-pressed="false" title="Añadir una etiqueta de texto (tecla T)">Aa Etiqueta</button>
-      <button class="bonly" id="defBtn" aria-pressed="false" title="Dibujar la viga deformada, con la deformación exagerada para que se vea (tecla E)">〰 Deformada</button>
       <button id="valBtn" aria-pressed="true" title="Mostrar los valores de los esfuerzos y las reacciones sobre el dibujo (tecla V)">Valores</button>
       <button class="tonly" id="numBtn" aria-pressed="true" title="Mostrar el número de cada barra sobre el dibujo (tecla N)">N.º</button>
       <button class="tonly" id="snapBtn" aria-pressed="true" title="Ajustar los nudos a la cuadrícula de 0,5 m. Desactívalo para dibujar con cualquier longitud y ángulo (tecla G)"># Cuadrícula</button>
@@ -133,6 +133,7 @@ tbody tr{cursor:pointer}tbody tr.on{background:light-dark(#f0eee6,#22252a)}
         <button class="btn" data-add="dist" title="Carga repartida (kN/m), uniforme o triangular">⇊ Repartida</button>
         <button class="btn" data-add="moment" title="Momento aplicado (kN·m)">↺ Momento</button>
       </div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="defBtn" aria-pressed="false" style="flex:1" title="Dibujar la viga deformada, con la deformación exagerada para que se vea (tecla E)">〰 Exagerar deformación</button></div>
     </div>
 
     <div class="card" id="matCard">
@@ -578,18 +579,20 @@ function drawBeam(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),m
   ctx.strokeStyle=css('--line');ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,g.h1+.5);ctx.lineTo(cw,g.h1+.5);ctx.moveTo(0,g.my0+.5);ctx.lineTo(cw,g.my0+.5);ctx.moveTo(0,g.yend+.5);ctx.lineTo(cw,g.yend+.5);ctx.stroke();
   // líneas de referencia en los puntos clave
   const keys=R.xs||[0,L];ctx.setLineDash([3,5]);ctx.strokeStyle=css('--grid2');ctx.beginPath();for(const x of keys){const X=Math.round(g.sx(x))+.5;ctx.moveTo(X,bot+4);ctx.lineTo(X,g.yend)}ctx.stroke();ctx.setLineDash([]);
+  // deformada exagerada (si está activada): off(x) = cuánto baja la viga en pantalla en x
+  const D=defOn&&R.ok?beamDefl():null,dsc=D&&Math.abs(D.max.v)>1e-12?45/Math.abs(D.max.v):0;
+  const off=x=>{if(!dsc)return 0;const P=D.P;let i=0;while(i<P.length-2&&P[i+1].x<x)i++;const a=P[i],b=P[i+1],t=b.x>a.x?Math.max(0,Math.min(1,(x-a.x)/(b.x-a.x))):0;return-(a.v+(b.v-a.v)*t)*dsc};
   // cargas repartidas
   let qm=0;for(const l of B.loads)if(l.type==='dist')qm=Math.max(qm,Math.abs(l.q1),Math.abs(l.q2));qm=qm||1;
   for(const l of B.loads){if(l.type!=='dist')continue;const a=Math.min(l.a,l.b),b=Math.max(l.a,l.b),q1=l.a<=l.b?l.q1:l.q2,q2=l.a<=l.b?l.q2:l.q1,A=g.sx(a),Bx=g.sx(b),h=q=>8+44*Math.abs(q)/qm,on=sel&&sel.t==='load'&&sel.id===l.id,col=on?out:load;
-    ctx.fillStyle=alpha(col,on?0.16:0.08);ctx.beginPath();ctx.moveTo(A,top);ctx.lineTo(A,top-h(q1));ctx.lineTo(Bx,top-h(q2));ctx.lineTo(Bx,top);ctx.closePath();ctx.fill();
+    ctx.fillStyle=alpha(col,on?0.16:0.08);ctx.beginPath();ctx.moveTo(A,top+off(a));ctx.lineTo(A,top-h(q1));ctx.lineTo(Bx,top-h(q2));for(let k=24;k>=0;k--){const x=a+(b-a)*k/24;ctx.lineTo(g.sx(x),top+off(x))}ctx.closePath();ctx.fill();
     ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(A,top-h(q1));ctx.lineTo(Bx,top-h(q2));ctx.stroke();
-    const n=Math.max(2,Math.round((Bx-A)/24));for(let i=0;i<=n;i++){const X=A+(Bx-A)*i/n,q=q1+(q2-q1)*i/n;if(Math.abs(q)<1e-9)continue;const H=h(q);if(q>0)arrow(X,top-H,X,top-1,col,1.6,7);else arrow(X,top-1,X,top-H,col,1.6,7)}
+    const n=Math.max(2,Math.round((Bx-A)/24));for(let i=0;i<=n;i++){const X=A+(Bx-A)*i/n,q=q1+(q2-q1)*i/n;if(Math.abs(q)<1e-9)continue;const H=h(q),yo=top-1+off(g.toX(X));if(q>0)arrow(X,top-H,X,yo,col,1.6,7);else arrow(X,yo,X,top-H,col,1.6,7)}
     const lbl=Math.abs(q1-q2)<1e-9?fk(q1)+' '+uQ()+'':fk(q1)+' → '+fk(q2)+' '+uQ()+'';tag(lbl,(A+Bx)/2,top-Math.max(h(q1),h(q2))-12,col)}
   // viga
-  const D=defOn&&R.ok?beamDefl():null;
   if(D){ctx.fillStyle=alpha(css('--steel'),0.18);ctx.strokeStyle=alpha(ink,0.45);ctx.setLineDash([5,4]);ctx.lineWidth=1.5;ctx.beginPath();ctx.rect(x0,top,x1-x0,bot-top);ctx.fill();ctx.stroke();ctx.setLineDash([]);
     // la viga deformada, exagerada: la flecha máxima se dibuja de unos 45 px
-    const sc=Math.abs(D.max.v)>1e-12?45/Math.abs(D.max.v):0,Y=v=>yb-v*sc;ctx.lineJoin='round';ctx.lineCap='round';
+    const sc=dsc,Y=v=>yb-v*sc;ctx.lineJoin='round';ctx.lineCap='round';
     ctx.strokeStyle=ink;ctx.lineWidth=16;ctx.beginPath();D.P.forEach((p,i)=>i?ctx.lineTo(g.sx(p.x),Y(p.v)):ctx.moveTo(g.sx(p.x),Y(p.v)));ctx.stroke();
     ctx.strokeStyle=css('--steel');ctx.lineWidth=12;ctx.stroke();ctx.lineCap='butt';
     if(sc){const X=g.sx(D.max.x),yy=Y(D.max.v);ctx.setLineDash([3,3]);ctx.strokeStyle=out;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(X,yb);ctx.lineTo(X,yy);ctx.stroke();ctx.setLineDash([]);
@@ -604,7 +607,7 @@ function drawBeam(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),m
     tag(supName(s),X,bot+(s.type==='fixed'?34:40),mute,'center',13,false)}
   // cargas puntuales y momentos
   for(const l of B.loads){const on=sel&&sel.t==='load'&&sel.id===l.id,col=on?out:load;
-    if(l.type==='point'){const X=g.sx(l.x),a=pAng(l)*DEG,ux=-Math.cos(a),uy=-Math.sin(a),Y=top-1;// u: de la viga hacia la cola de la flecha
+    if(l.type==='point'){const X=g.sx(l.x),a=pAng(l)*DEG,ux=-Math.cos(a),uy=-Math.sin(a),Y=top-1+off(l.x);// u: de la viga hacia la cola de la flecha
       if(l.P>=0)arrow(X+ux*70,Y+uy*70,X,Y,col,3,12);else arrow(X,Y,X+ux*70,Y+uy*70,col,3,12);tag(fk(Math.abs(l.P))+' '+uF()+'',X+ux*94,Y+uy*94,col)
       if(on){ctx.strokeStyle=col;ctx.lineWidth=2;ctx.fillStyle=css('--card');ctx.beginPath();ctx.arc(X+ux*70,Y+uy*70,6,0,TAU);ctx.fill();ctx.stroke()}// asa para girarla
       const deg=pAng(l);if(on||Math.abs(deg-90)>0.05){// ángulo con la viga, en el lado de la cola
@@ -614,10 +617,10 @@ function drawBeam(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),m
         if(th>0.05){ctx.strokeStyle=out;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(X,Y,r,a0,a1,false);ctx.stroke()}
         const am=(a0+a1)/2;const t=Math.abs(th-Math.round(th))<0.05?nf(Math.round(th),0):nf(th,1);
         tag(t+'°',X+Math.cos(am)*(r+18)+(th<12?(left?-16:16):0),Y+Math.sin(am)*(r+18)-(th<12?10:0),out,'center',16)}}
-    else if(l.type==='moment'){const X=g.sx(l.x),r=20,ccw=l.M>=0;ctx.strokeStyle=col;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(X,yb,r,Math.PI*0.75,Math.PI*2.25);ctx.stroke();
+    else if(l.type==='moment'){const X=g.sx(l.x),r=20,ccw=l.M>=0;ctx.save();ctx.translate(0,off(l.x));ctx.strokeStyle=col;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(X,yb,r,Math.PI*0.75,Math.PI*2.25);ctx.stroke();
       const ea=ccw?Math.PI*0.75:Math.PI*2.25,ex=X+r*Math.cos(ea),ey=yb+r*Math.sin(ea),tx=ccw?Math.sin(ea):-Math.sin(ea),ty=ccw?-Math.cos(ea):Math.cos(ea);
       ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(ex+tx*10,ey+ty*10);ctx.lineTo(ex-ty*6,ey+tx*6);ctx.lineTo(ex+ty*6,ey-tx*6);ctx.closePath();ctx.fill();
-      tag(fk(Math.abs(l.M))+' '+uM()+'',X,yb-r-14,col)}}
+      tag(fk(Math.abs(l.M))+' '+uM()+'',X,yb-r-14,col);ctx.restore()}}
   // reacciones
   if(R.ok&&showVals)for(const s of B.sups){const r=R.R.get(s.id);if(!r)continue;const X=g.sx(s.x),y0=bot+50,y1=y0+38;
     if(r.y){if(r.y>0)arrow(X,y1,X,y0,reac,2.5);else arrow(X,y0,X,y1,reac,2.5);tag((r.y>0?'↑ ':'↓ ')+fk(Math.abs(r.y))+' '+uF()+'',X,y1+12,reac)}
