@@ -585,10 +585,12 @@ function drawBeam(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),m
   // cargas repartidas
   let qm=0;for(const l of B.loads)if(l.type==='dist')qm=Math.max(qm,Math.abs(l.q1),Math.abs(l.q2));qm=qm||1;
   for(const l of B.loads){if(l.type!=='dist')continue;const a=Math.min(l.a,l.b),b=Math.max(l.a,l.b),q1=l.a<=l.b?l.q1:l.q2,q2=l.a<=l.b?l.q2:l.q1,A=g.sx(a),Bx=g.sx(b),h=q=>8+44*Math.abs(q)/qm,on=sel&&sel.t==='load'&&sel.id===l.id,col=on?out:load;
-    ctx.fillStyle=alpha(col,on?0.16:0.08);ctx.beginPath();ctx.moveTo(A,top+off(a));ctx.lineTo(A,top-h(q1));ctx.lineTo(Bx,top-h(q2));for(let k=24;k>=0;k--){const x=a+(b-a)*k/24;ctx.lineTo(g.sx(x),top+off(x))}ctx.closePath();ctx.fill();
-    ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(A,top-h(q1));ctx.lineTo(Bx,top-h(q2));ctx.stroke();
-    const n=Math.max(2,Math.round((Bx-A)/24));for(let i=0;i<=n;i++){const X=A+(Bx-A)*i/n,q=q1+(q2-q1)*i/n;if(Math.abs(q)<1e-9)continue;const H=h(q),yo=top-1+off(g.toX(X));if(q>0)arrow(X,top-H,X,yo,col,1.6,7);else arrow(X,yo,X,top-H,col,1.6,7)}
-    const lbl=Math.abs(q1-q2)<1e-9?fk(q1)+' '+uQ()+'':fk(q1)+' → '+fk(q2)+' '+uQ()+'';tag(lbl,(A+Bx)/2,top-Math.max(h(q1),h(q2))-12,col)}
+    ctx.fillStyle=alpha(col,on?0.16:0.08);// con la deformada, toda la carga (flechas y contorno) baja con la viga: las flechas conservan su longitud
+    const NS=32,qx=x=>q1+(q2-q1)*(x-a)/((b-a)||1),tp=x=>top-h(qx(x))+off(x);
+    ctx.beginPath();for(let k=0;k<=NS;k++){const x=a+(b-a)*k/NS;k?ctx.lineTo(g.sx(x),tp(x)):ctx.moveTo(g.sx(x),tp(x))}for(let k=NS;k>=0;k--){const x=a+(b-a)*k/NS;ctx.lineTo(g.sx(x),top+off(x))}ctx.closePath();ctx.fill();
+    ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();for(let k=0;k<=NS;k++){const x=a+(b-a)*k/NS;k?ctx.lineTo(g.sx(x),tp(x)):ctx.moveTo(g.sx(x),tp(x))}ctx.stroke();
+    const n=Math.max(2,Math.round((Bx-A)/24));for(let i=0;i<=n;i++){const X=A+(Bx-A)*i/n,q=q1+(q2-q1)*i/n;if(Math.abs(q)<1e-9)continue;const H=h(q),o=off(g.toX(X)),yo=top-1+o;if(q>0)arrow(X,top-H+o,X,yo,col,1.6,7);else arrow(X,yo,X,top-H+o,col,1.6,7)}
+    const lbl=Math.abs(q1-q2)<1e-9?fk(q1)+' '+uQ()+'':fk(q1)+' → '+fk(q2)+' '+uQ()+'';tag(lbl,(A+Bx)/2,top-Math.max(h(q1),h(q2))-12+Math.min(off(a),off((a+b)/2),off(b)),col)}
   // viga
   if(D){ctx.fillStyle=alpha(css('--steel'),0.18);ctx.strokeStyle=alpha(ink,0.45);ctx.setLineDash([5,4]);ctx.lineWidth=1.5;ctx.beginPath();ctx.rect(x0,top,x1-x0,bot-top);ctx.fill();ctx.stroke();ctx.setLineDash([]);
     // la viga deformada, exagerada: la flecha máxima se dibuja de unos 45 px
