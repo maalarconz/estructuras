@@ -32,7 +32,7 @@ body.beam .stage{height:clamp(640px,88vh,980px)}
 .tools button,.btn{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line);background:var(--card);border-radius:8px;cursor:pointer;font-weight:600}
 .tools button:hover,.btn:hover{border-color:var(--mute)}
 .tools button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-body.beam .tonly{display:none}
+body.beam .tonly{display:none}body:not(.beam) .bonly{display:none}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--out);outline-offset:2px}
 .hint{position:absolute;left:12px;bottom:10px;right:12px;font-size:13px;color:var(--mute);pointer-events:none;max-width:70ch}
 .toast{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;font-weight:600;font-size:14px;max-width:90%;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none;z-index:4}
@@ -102,6 +102,7 @@ tbody tr{cursor:pointer}tbody tr.on{background:light-dark(#f0eee6,#22252a)}
       <button class="tonly" id="tSup" data-tool="sup" aria-pressed="false" title="Poner o cambiar el apoyo de un nudo (tecla A)">▲ Apoyo</button>
       <button class="tonly" id="tLoad" data-tool="load" aria-pressed="false" title="Poner una carga en un nudo (tecla F)">↓ Carga</button>
       <button id="tLabel" data-tool="label" aria-pressed="false" title="Añadir una etiqueta de texto (tecla T)">Aa Etiqueta</button>
+      <button class="bonly" id="defBtn" aria-pressed="false" title="Dibujar la viga deformada, con la deformación exagerada para que se vea (tecla E)">〰 Deformada</button>
       <button id="valBtn" aria-pressed="true" title="Mostrar los valores de los esfuerzos y las reacciones sobre el dibujo (tecla V)">Valores</button>
       <button class="tonly" id="numBtn" aria-pressed="true" title="Mostrar el número de cada barra sobre el dibujo (tecla N)">N.º</button>
       <button class="tonly" id="snapBtn" aria-pressed="true" title="Ajustar los nudos a la cuadrícula de 0,5 m. Desactívalo para dibujar con cualquier longitud y ángulo (tecla G)"># Cuadrícula</button>
@@ -324,6 +325,24 @@ let lastAuto='';const trussSig=()=>JSON.stringify([T.nodes.map(n=>[n.x,n.y,n.sup
 // Carga puntual inclinada: ang = ángulo (°) entre la línea de la carga y la viga, medido desde la izquierda; 90 = perpendicular.
 // Con P > 0 empuja hacia abajo: componente vertical P·sen(ang) hacia abajo y horizontal P·cos(ang) hacia la derecha.
 const pAng=l=>l.ang==null?90:l.ang,pV=l=>l.P*Math.sin(pAng(l)*DEG),pH=l=>{const h=l.P*Math.cos(pAng(l)*DEG);return Math.abs(h)<1e-12*(1+Math.abs(l.P))?0:h};
+// Deformada de la viga (EI constante): se vuelve a resolver con la viga partida en muchos trozos y se interpola con los polinomios de Hermite.
+// Solo importa la forma: se dibuja exagerada, escalada para que la flecha máxima se vea bien.
+function beamDefl(){const L=B.L,cl=x=>Math.max(0,Math.min(L,x));if(!RB||!RB.ok)return null;
+  const dists=RB.dists;let xs=[...RB.xs];const fine=[];for(let i=0;i<xs.length-1;i++){const a=xs[i],b=xs[i+1],n=Math.max(1,Math.ceil(60*(b-a)/L));for(let k=0;k<n;k++)fine.push(a+(b-a)*k/n)}fine.push(L);xs=fine;
+  const at=x=>{let k=0,bd=1e9;xs.forEach((v,i)=>{const d=Math.abs(v-x);if(d<bd){bd=d;k=i}});return k};
+  const nn=xs.length,nd=2*nn,K=zeros(nd),F=new Array(nd).fill(0),fixed=new Array(nd).fill(false);
+  for(let e=0;e<nn-1;e++){const l=xs[e+1]-xs[e],l2=l*l,l3=l2*l,k=[[12,6*l,-12,6*l],[6*l,4*l2,-6*l,2*l2],[-12,-6*l,12,-6*l],[6*l,2*l2,-6*l,4*l2]],o=2*e;
+    for(let i=0;i<4;i++)for(let j=0;j<4;j++)K[o+i][o+j]+=k[i][j]/l3;
+    for(const d of dists){if(xs[e]<d.a-1e-9||xs[e+1]>d.b+1e-9)continue;const q=x=>d.q1+(d.q2-d.q1)*(x-d.a)/(d.b-d.a),w1=q(xs[e]),w2=q(xs[e+1]);
+      F[o]-=(7*w1+3*w2)*l/20;F[o+1]-=(3*w1+2*w2)*l2/60;F[o+2]-=(3*w1+7*w2)*l/20;F[o+3]+=(2*w1+3*w2)*l2/60}}
+  for(const ld of B.loads){if(ld.type==='point')F[2*at(cl(ld.x))]-=pV(ld);else if(ld.type==='moment')F[2*at(cl(ld.x))+1]+=ld.M}
+  for(const s of B.sups){const i=at(cl(s.x));fixed[2*i]=true;if(s.type==='fixed')fixed[2*i+1]=true}
+  const free=[];for(let i=0;i<nd;i++)if(!fixed[i])free.push(i);const u=new Array(nd).fill(0);
+  if(free.length){const x=gauss(free.map(i=>free.map(j=>K[i][j])),free.map(i=>F[i]));if(!x)return null;free.forEach((i,k)=>u[i]=x[k])}
+  const P=[];for(let e=0;e<nn-1;e++){const l=xs[e+1]-xs[e],v1=u[2*e],t1=u[2*e+1],v2=u[2*e+2],t2=u[2*e+3];for(let k=0;k<4;k++){const t=k/4,h1=1-3*t*t+2*t*t*t,h2=l*(t-2*t*t+t*t*t),h3=3*t*t-2*t*t*t,h4=l*(t*t*t-t*t);
+    P.push({x:xs[e]+l*t,v:h1*v1+h2*t1+h3*v2+h4*t2})}}P.push({x:L,v:u[2*(nn-1)]});
+  let m={v:0,x:0};for(const p of P)if(Math.abs(p.v)>Math.abs(m.v))m=p;return{P,max:m}}
+let defOn=false;
 function solveBeam(){
   const L=B.L,res={ok:false,why:'',xs:[],R:new Map(),deg:0,forces:[],couples:[],dists:[]};
   const cl=x=>Math.max(0,Math.min(L,x));
@@ -567,7 +586,15 @@ function drawBeam(){const ink=css('--ink'),mute=css('--mute'),out=css('--out'),m
     const n=Math.max(2,Math.round((Bx-A)/24));for(let i=0;i<=n;i++){const X=A+(Bx-A)*i/n,q=q1+(q2-q1)*i/n;if(Math.abs(q)<1e-9)continue;const H=h(q);if(q>0)arrow(X,top-H,X,top-1,col,1.6,7);else arrow(X,top-1,X,top-H,col,1.6,7)}
     const lbl=Math.abs(q1-q2)<1e-9?fk(q1)+' '+uQ()+'':fk(q1)+' → '+fk(q2)+' '+uQ()+'';tag(lbl,(A+Bx)/2,top-Math.max(h(q1),h(q2))-12,col)}
   // viga
-  ctx.fillStyle=alpha(css('--steel'),0.55);ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.beginPath();ctx.rect(x0,top,x1-x0,bot-top);ctx.fill();ctx.stroke();
+  const D=defOn&&R.ok?beamDefl():null;
+  if(D){ctx.fillStyle=alpha(css('--steel'),0.18);ctx.strokeStyle=alpha(ink,0.45);ctx.setLineDash([5,4]);ctx.lineWidth=1.5;ctx.beginPath();ctx.rect(x0,top,x1-x0,bot-top);ctx.fill();ctx.stroke();ctx.setLineDash([]);
+    // la viga deformada, exagerada: la flecha máxima se dibuja de unos 45 px
+    const sc=Math.abs(D.max.v)>1e-12?45/Math.abs(D.max.v):0,Y=v=>yb-v*sc;ctx.lineJoin='round';ctx.lineCap='round';
+    ctx.strokeStyle=ink;ctx.lineWidth=16;ctx.beginPath();D.P.forEach((p,i)=>i?ctx.lineTo(g.sx(p.x),Y(p.v)):ctx.moveTo(g.sx(p.x),Y(p.v)));ctx.stroke();
+    ctx.strokeStyle=css('--steel');ctx.lineWidth=12;ctx.stroke();ctx.lineCap='butt';
+    if(sc){const X=g.sx(D.max.x),yy=Y(D.max.v);ctx.setLineDash([3,3]);ctx.strokeStyle=out;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(X,yb);ctx.lineTo(X,yy);ctx.stroke();ctx.setLineDash([]);
+      tag('flecha máxima en x = '+nm(D.max.x)+' m',X,yy+(D.max.v<0?22:-22),out,'center',12)}}
+  else{ctx.fillStyle=alpha(css('--steel'),0.55);ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.beginPath();ctx.rect(x0,top,x1-x0,bot-top);ctx.fill();ctx.stroke()}
   // apoyos
   for(const s of B.sups){const X=g.sx(s.x),on=sel&&sel.t==='sup'&&sel.id===s.id,col=on?out:ink;
     if(s.type==='fixed'){const side=s.x<L*0.02?-1:s.x>L*0.98?1:0;ctx.strokeStyle=col;ctx.lineWidth=3;
@@ -875,6 +902,7 @@ function setMode(m,quiet){if(editing)closeEditor(false);mselClear();mode=m;docum
 function setUnit(n){if(unitN===n)return;unitN=n;$('uN').setAttribute('aria-pressed',n);$('uKN').setAttribute('aria-pressed',!n);try{localStorage.setItem('est.unit',n?'N':'kN')}catch(e){}selPanel(true);changed(false)}
 $('uN').onclick=()=>!unitN&&setUnit(true);$('uKN').onclick=()=>unitN&&setUnit(false);$('uN').setAttribute('aria-pressed',unitN);$('uKN').setAttribute('aria-pressed',!unitN);
 $('mTruss').onclick=()=>mode!=='truss'&&setMode('truss');$('mBeam').onclick=()=>mode!=='beam'&&setMode('beam');
+$('defBtn').onclick=()=>{defOn=!defOn;$('defBtn').setAttribute('aria-pressed',defOn);dirty=true};
 $('valBtn').onclick=()=>{showVals=!showVals;$('valBtn').setAttribute('aria-pressed',showVals);dirty=true};
 function setSnap(v){snapOn=v;$('snapBtn').setAttribute('aria-pressed',v);try{localStorage.setItem('est.snap',v?'1':'0')}catch(e){}if(tool!=='label')$('hint').textContent=mode==='beam'?HINT.beam:HINT[tool];}
 $('snapBtn').onclick=()=>{setSnap(!snapOn);toast(snapOn?'Ajuste a la cuadrícula de 0,5 m activado.':'Modo libre: los nudos van donde los pongas (al centímetro) y se pegan a los nudos y barras cercanos. Puedes escribir la longitud y el ángulo exactos de cada barra en el panel.')};
@@ -1015,7 +1043,7 @@ addEventListener('keydown',e=>{const tg=e.target;if(tg.tagName==='INPUT'||tg.tag
   if(e.key==='Delete'||e.key==='Backspace'){if(sel){e.preventDefault();const o=selObj();if(e.shiftKey&&mode==='truss'&&sel.t==='node'&&o)mergeNode(o);else delSel()}return}
   if(e.key==='Escape'){if(pend||pv){pend=pv=null;dirty=true}else if(mselClear())changed(false);else setTool('move');return}
   const map={m:'move',s:'move',d:'draw',b:'bar',a:'sup',f:'load',t:'label'};if(map[k]){setTool(map[k]);return}
-  if(k==='v'){$('valBtn').click()}else if(k==='n'&&mode==='truss'){$('numBtn').click()}else if(k==='g'&&mode==='truss'){$('snapBtn').click()}});
+  if(k==='v'){$('valBtn').click()}else if(k==='e'&&mode==='beam'){$('defBtn').click()}else if(k==='n'&&mode==='truss'){$('numBtn').click()}else if(k==='g'&&mode==='truss'){$('snapBtn').click()}});
 
 /* ---------- etiquetas y palabra clave ---------- */
 let editing=null;
